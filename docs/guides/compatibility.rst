@@ -1,27 +1,45 @@
 BBB compatibility
 =================
 
-.. list-table:: BBB source and catalog support
+.. list-table:: BBB runtime and schema compatibility
    :header-rows: 1
 
    * - BBB version
-     - Catalog
+     - Coverage
      - Status
+   * - 4.0.7
+     - LiveKit-aware session extraction and native LiveKit receive using the primary room token and captured ICE/TURN policy
+     - Supported for these media/session features; full GraphQL action coverage is not claimed
    * - 3.0.32
-     - Release baseline for the bundled GraphQL catalog and source-backed client behavior
+     - Baseline for the bundled GraphQL schema, subscriptions, and mutation/action registry
      - Supported baseline
    * - 2.7
-     - Generate from a BBB 2.7 source checkout using ``SBC_BBB_SCHEMA``
-     - Source-compatible catalog support
-   * - Future versions
-     - Generate from that release's ``bbb-graphql-schema.md``
-     - Source-compatible catalog support
+     - Load a catalog from a BBB 2.7 source checkout using ``catalogs.load(...)``
+     - Source-schema catalog support
+   * - Other versions
+     - Load a catalog from that release's ``bbb-graphql-schema.md`` using ``catalogs.load(...)``
+     - Source-schema catalog support
 
-SBC's checked-in operations, subscriptions, and bundled schema catalog are based
-on BBB 3.0.32. The catalog's ``3.0`` schema key is a major/minor identifier; it
-does not identify the exact patch-level source baseline. Other BBB 3.0 patch
-releases may work, but deployment-specific permissions, custom modifications,
-and optional plugins still depend on the connected server.
+Yes, SBC includes BBB 4.0.7-specific handling for the LiveKit media path:
+the extractor reads the configured audio bridge, selects the primary
+``user_current.livekitRooms`` membership, captures BBB's ICE/TURN settings and
+``forceRelay`` policy, and the Python client uses that configuration for its
+receive-only LiveKit connection. The legacy BBB WebRTC SFU listener remains a
+separate path.
 
-When generating a catalog from another source checkout, it preserves every table
-and scalar field present in that source schema.
+This does not mean every BBB 4.0.7 GraphQL operation is covered. SBC's checked-in
+mutation/action registry, subscriptions, and bundled schema are based on BBB
+3.0.32. For APIs that need a 4.0.7 schema catalog, load the source schema
+explicitly::
+
+   catalog = sbc.catalogs.load(
+       "path/to/bigbluebutton-4.0.7/bbb-graphql-server/bbb-graphql-schema.md",
+       version="4.0.7",
+   )
+
+This provides source-derived table/field catalog and subscription-building
+support; it does not regenerate SBC's mutation registry or promise deployment-
+specific permissions, custom modifications, and optional plugin support.
+
+When loading a catalog from another source checkout, SBC preserves the tables
+and scalar fields parsed from that source schema.

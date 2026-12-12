@@ -392,6 +392,11 @@ when you explicitly want to persist updated session data.
 
 ## Current BBB mapping
 
+BBB 4.0.7's LiveKit session-capture and receive path is supported, including
+primary-room token selection and captured ICE/TURN/relay configuration. This
+does not imply full GraphQL action parity: the operation mapping below and the
+bundled schema/action registry are based on BBB 3.0.32.
+
 The operation mapping was taken from the bundled BBB 3.0.32 source:
 `bbb-graphql-actions` and `bigbluebutton-html5`. It uses `chatSendMessage`,
 `userSetMuted`, `meetingSetMuted`, `userEjectFromMeeting`, `presentationSetPage`,
