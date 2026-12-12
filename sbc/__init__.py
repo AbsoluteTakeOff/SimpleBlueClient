@@ -27,17 +27,20 @@ from .chat import ChatMarkdown
 from .schema import BBBTable, SchemaCatalog, catalogs, schema
 from .core.exceptions import SBCError, SessionError, ConnectionError, GraphQLError, PermissionDenied, MutationNotFound, MutationValidationError, MediaStalledError
 
-__version__ = "0.4.4"
+__version__ = "0.5.0"
 
-def client(session_file: str | Path, *, connect: bool = True, auto_join: bool = True, listen_only: bool = True) -> SBCClient:
+def client(session_file: str | Path, *, connect: bool = True, auto_join: bool = True,
+           listen_only: bool = True, bbb_version: str | None = None) -> SBCClient:
     """Load an exported ``.sbc`` session and return an independent client."""
-    return SBCClient.from_file(session_file, connect=connect, auto_join=auto_join, listen_only=listen_only)
+    return SBCClient.from_file(session_file, connect=connect, auto_join=auto_join,
+                               listen_only=listen_only, bbb_version=bbb_version)
 
 
 def async_client(session_file: str | Path, *, auto_join: bool = True,
-                 listen_only: bool = True) -> AsyncSBCClient:
+                 listen_only: bool = True, bbb_version: str | None = None) -> AsyncSBCClient:
     """Load a session for use with ``async with`` and awaitable controllers."""
-    return AsyncSBCClient(session_file, auto_join=auto_join, listen_only=listen_only)
+    return AsyncSBCClient(session_file, auto_join=auto_join, listen_only=listen_only,
+                          bbb_version=bbb_version)
 
 __all__ = [
     "client", "async_client", "SBCClient", "AsyncSBCClient", "SBCSession", "SessionHealth", "SessionBridge", "MediaConnectionError", "MediaHealth", "AudioPlaylist", "VisualSurface", "TextBoard",

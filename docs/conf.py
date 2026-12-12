@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 project = "SmallBlueClient"
 author = "SmallBlueClient community"
-release = "0.4.4"
+release = "0.5.0"
 extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",

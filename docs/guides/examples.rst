@@ -125,8 +125,9 @@ Full server-side action plan
 BBB actions such as breakout creation, moderation, polls, notes, recordings,
 or presentation changes require real IDs and meeting-specific payloads. SBC
 therefore does not invent values or fire them automatically. Generate a plan
-containing all 109 mutations, replace the placeholders, and set only the cases
-you want to test to ``true``:
+containing all mutations in the selected session version's action registry
+(109 for BBB 3.0.32 or 113 for BBB 4.0.7), replace the placeholders, and set
+only the cases you want to test to ``true``:
 
 .. code-block:: bash
 

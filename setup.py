@@ -45,6 +45,7 @@ class build_py(BuildPy):
             ROOT / "sbc" / "operations" / "__init__.py",
             Path(self.build_lib) / "sbc" / "API.md",
             Path(self.build_lib) / "sbc" / "operations" / "__init__.pyi",
+            ROOT / "sbc" / "operations" / "actions_4_0_7.json",
         )
 
 

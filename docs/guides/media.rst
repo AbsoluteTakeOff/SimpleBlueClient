@@ -89,9 +89,10 @@ short-lived credentials have expired, re-export the ``.sbc`` session after
 joining the meeting's audio. A LiveKit ``wait_pc_connection timed out`` before
 this fix could occur because the Python room was ignoring BBB's TURN routes.
 
-This media-path compatibility does not extend the bundled GraphQL action
-registry beyond its BBB 3.0.32 baseline; see :doc:`compatibility` for the
-feature-by-feature coverage distinction.
+The bundled source-derived GraphQL coverage includes BBB 4.0.7's action
+registry, table catalog, and version-aware event selections in addition to the
+3.0.32 baseline. See :doc:`compatibility` for version selection and the exact
+scope of this source-level coverage.
 
 Screenshare negotiation follows BBB's ``ScreenshareBroker``: the signalling
 socket is opened before the offer, browser-format remote ICE candidates are

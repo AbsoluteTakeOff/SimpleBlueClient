@@ -144,13 +144,16 @@ class AsyncSBCClient:
     """
 
     def __init__(self, session_file: str | Path, *, auto_join: bool = True,
-                 listen_only: bool = True) -> None:
+                 listen_only: bool = True, bbb_version: str | None = None) -> None:
         self._sync = SBCClient.from_file(
             session_file, connect=False, auto_join=auto_join, listen_only=listen_only,
+            bbb_version=bbb_version,
         )
         # Expose the same read-only session metadata as SBCClient. This makes
         # self-filtering straightforward in async event loops.
         self.session = self._sync.session
+        self.bbb_version = self._sync.bbb_version
+        self.schema_catalog = self._sync.schema_catalog
         self.transport = AsyncGraphQLTransport(self.session)
         self.graphql = AsyncGraphQLClient(self.transport)
         self.events = AsyncEvents(self)

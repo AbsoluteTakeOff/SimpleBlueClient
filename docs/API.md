@@ -1,8 +1,10 @@
 # SBC API Reference
 
-The release build generates a complete action reference from SBC's embedded BBB
-action schema. Build artifacts contain `API.md`; type checkers receive generated
-signatures for all embedded action methods through `sbc/operations/__init__.pyi`.
+The release build generates action references and typing signatures for the
+bundled BBB 3.0.32 and 4.0.7 mutation registries. Select the matching deployment
+when opening a session with `bbb_version="3.0.32"` or `bbb_version="4.0.7"`;
+the Chrome extractor records the version when it is exposed by BBB settings.
+Versioned source-schema catalogs are bundled for both releases.
 
 ## Main controllers
 
@@ -29,5 +31,7 @@ def first_speaker(user: sbc.User) -> None:
     print(user.name)
 ```
 
-Use `client.watch_table(sbc.BBBTable.NOTIFICATION, "messageId notificationType")`
-for every source-schema table and handle its `table_notification_changed` event.
+Use `client.watch_table("notification", "messageId notificationType")` or any
+other table from `client.schema_catalog` and handle its
+`table_notification_changed` event. ``client.actions`` provides every
+mutation in the selected version's registry.

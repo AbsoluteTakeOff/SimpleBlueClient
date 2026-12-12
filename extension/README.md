@@ -33,7 +33,7 @@ handles `URL`, `Request`, and string fetch inputs. After updating the unpacked
 extension, an already-open meeting tab must be reloaded before the new
 document-start observer can see those settings and current-user updates.
 
-## Version 1.0.11
+## Version 1.0.12
 
 Captured BBB LiveKit ICE/TURN servers and the configured force-relay policy
 are now available to SBC's native LiveKit receive connection. This mirrors

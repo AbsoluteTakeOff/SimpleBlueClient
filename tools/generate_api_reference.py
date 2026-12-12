@@ -20,14 +20,21 @@ def actions_from_module(path: Path) -> list[dict[str, Any]]:
     return json.loads(match.group("json"))["mutations"]
 
 
+def actions_from_json(path: Path) -> list[dict[str, Any]]:
+    return json.loads(path.read_text(encoding="utf-8"))["mutations"]
+
+
 def python_type(graphql_type: str, is_list: bool) -> str:
     basic = {"String": "str", "Int": "int", "Float": "float", "Boolean": "bool", "json": "Any"}
     value = basic.get(graphql_type, "Any")
     return f"list[{value}]" if is_list else value
 
 
-def render_reference(actions: list[dict[str, Any]]) -> str:
-    rows = ["# Generated SBC Action Reference", "", "Generated from the embedded BBB action schema.", ""]
+def render_reference(actions: list[dict[str, Any]], version: str) -> str:
+    rows = [
+        "# Generated SBC Action Reference", "",
+        f"Generated from the bundled BBB {version} action schema.", "",
+    ]
     for action in actions:
         arguments = action["arguments"]
         signature = ", ".join(
@@ -39,35 +46,55 @@ def render_reference(actions: list[dict[str, Any]]) -> str:
     return "\n".join(rows)
 
 
-def render_stub(actions: list[dict[str, Any]]) -> str:
+def render_stub(actions: list[dict[str, Any]], versioned_actions: list[dict[str, Any]] | None = None) -> str:
     rows = ["# Generated from SBC's embedded BBB action schema.", "from typing import Any", "", "class Actions:"]
-    for action in actions:
-        arguments = action["arguments"]
+    combined: dict[str, list[dict[str, Any]]] = {}
+    for action in [*actions, *(versioned_actions or [])]:
+        combined.setdefault(action["name"], []).append(action)
+    for name in sorted(combined):
+        variants = combined[name]
+        normalized = [
+            tuple((arg["name"], arg["type"], arg["required"], arg["isList"], arg.get("graphqlType"))
+                  for arg in action["arguments"])
+            for action in variants
+        ]
+        if any(signature != normalized[0] for signature in normalized[1:]):
+            # The correct signature is chosen by SBCClient.bbb_version at
+            # runtime; leave mismatched cross-version variables extensible.
+            rows.append(f"    def {snake_case(name)}(self, **variables: Any) -> dict[str, Any]: ...")
+            continue
+        arguments = variants[0]["arguments"]
         required = [arg for arg in arguments if arg["required"]]
         optional = [arg for arg in arguments if not arg["required"]]
         params = ["self"]
         params.extend(f"{snake_case(arg['name'])}: {python_type(arg['type'], arg['isList'])}" for arg in required)
         params.extend(f"{snake_case(arg['name'])}: {python_type(arg['type'], arg['isList'])} | None = ..." for arg in optional)
         signature = ", ".join(params)
-        rows.append(f"    def {snake_case(action['name'])}({signature}) -> dict[str, Any]: ...")
+        rows.append(f"    def {snake_case(name)}({signature}) -> dict[str, Any]: ...")
     return "\n".join(rows) + "\n"
 
 
-def generate(mutations: Path, reference: Path, stub: Path) -> None:
+def generate(mutations: Path, reference: Path, stub: Path,
+             versioned_registry: Path | None = None) -> None:
     actions = actions_from_module(mutations)
+    versioned_actions = actions_from_json(versioned_registry) if versioned_registry else None
     reference.parent.mkdir(parents=True, exist_ok=True)
     stub.parent.mkdir(parents=True, exist_ok=True)
-    reference.write_text(render_reference(actions), encoding="utf-8")
-    stub.write_text(render_stub(actions), encoding="utf-8")
+    sections = [render_reference(actions, "3.0.32")]
+    if versioned_actions is not None:
+        sections.append(render_reference(versioned_actions, "4.0.7"))
+    reference.write_text("\n".join(sections), encoding="utf-8")
+    stub.write_text(render_stub(actions, versioned_actions), encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mutations", type=Path, required=True)
+    parser.add_argument("--versioned-registry", type=Path)
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--stub", type=Path, required=True)
     args = parser.parse_args()
-    generate(args.mutations, args.reference, args.stub)
+    generate(args.mutations, args.reference, args.stub, args.versioned_registry)
 
 
 if __name__ == "__main__":

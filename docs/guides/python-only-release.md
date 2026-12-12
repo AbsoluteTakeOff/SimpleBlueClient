@@ -25,10 +25,11 @@ python -m build --wheel
 python -m pip install dist\smallblueclient-*.whl
 ```
 
-Release wheels built with `SBC_BBB_SCHEMA` freeze the full generated BBB schema
-catalog and all wheels embed the generated action type signatures. A public
-Python-only checkout still builds with SBC's compact compatibility catalog; set
-`SBC_BBB_SCHEMA` when producing a full catalog release. Build source and
+The 4.0.7 schema catalog and action registry are checked in and included in
+every wheel. The 3.0.32 schema is generated during release builds when its BBB
+source checkout is available; `SBC_BBB_SCHEMA` and `SBC_BBB_VERSION` can select
+another source schema for a custom build. The generated API reference and
+typing signatures include both bundled action registries. Build source and
 documentation before publishing:
 
 ```powershell

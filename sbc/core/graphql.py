@@ -19,7 +19,8 @@ PRESENTATION_SET_PAGE = "mutation PresentationSetPage($presentationId:String!,$p
 # This is kept in sync with bigbluebutton-html5's VideoStreams subscription.
 USERS = """subscription SBCUsers{
 user(order_by:[{presenter:desc},{role:asc},{isDialIn:desc},{whiteboardWriteAccess:desc},{nameSortable:asc},{registeredAt:asc},{userId:asc}]){
-isDialIn userId meetingId extId name isModerator role color avatar away raiseHand reactionEmoji presenter pinned locked authed mobile bot guest clientType disconnected loggedOut currentlyInMeeting whiteboardWriteAccess
+isDialIn userId extId name isModerator role color avatar away raiseHand reactionEmoji presenter pinned locked authed mobile bot guest clientType disconnected loggedOut currentlyInMeeting whiteboardWriteAccess
+meeting{meetingId}
 voice{joined muted talking deafened listenOnly voiceUserId listenOnlyInputDevice}
 cameras{streamId}
 }
@@ -66,12 +67,31 @@ breakoutRoomsCommonProperties{durationInSeconds freeJoin sendInvitationToModerat
 externalVideo{externalVideoId playerCurrentTime playerPlaybackRate playerPlaying externalVideoUrl startedSharingAt stoppedSharingAt updatedAt}
 componentsFlags{hasBreakoutRoom hasCameraAsContent hasCaption hasCurrentPresentation hasExternalVideo hasPoll hasScreenshare hasScreenshareAsContent hasSharedNotes hasTimer isSharedNotesPinned isEtherpadSharedNotes showRemainingTime}
 }}"""
+MEETING_STATE_4_0_7 = """subscription SBCMeetingState{meeting{
+meetingId name ended durationInSeconds
+lockSettings{disableCam disableMic disableNotes disablePrivateChat disablePublicChat presenterPolicy hasActiveLockSetting hideUserList hideViewersCursor hideViewersAnnotation webcamsOnlyForModerator lockOnJoin lockOnJoinConfigurable}
+learningDashboard{learningDashboardAccessToken}
+screenshare{contentType hasAudio screenshareConf screenshareId startedAt stoppedAt stream vidHeight vidWidth voiceConf}
+usersPolicies{guestPolicy guestLobbyMessage webcamsOnlyForModerator multiUserWhiteboardEnabled}
+layout{cameraDockAspectRatio cameraDockIsResizing cameraDockPlacement cameraWithFocus currentLayoutType presentationMinimized propagateLayout setByUserId updatedAt}
+breakoutRoomsCommonProperties{durationInSeconds freeJoin sendInvitationToModerators startedAt}
+externalVideo{externalVideoId playerCurrentTime playerPlaybackRate playerPlaying externalVideoUrl startedSharingAt stoppedSharingAt updatedAt}
+componentsFlags{hasBreakoutRoom hasCameraAsContent hasCaption hasCurrentPresentation hasExternalVideo hasPoll hasScreenshare hasScreenshareAsContent hasSharedNotes hasTimer isSharedNotesPinned showRemainingTime}
+}}"""
 CURRENT_USER_STATE = """subscription SBCCurrentUserState{user_current{
 authToken avatar webcamBackground away clientType color ejectReason ejectReasonCode ejected reactionEmoji extId guest guestStatus whiteboardWriteAccess inactivityWarningDisplay inactivityWarningTimeoutSecs isDialIn isModerator logoutUrl currentlyInMeeting joinErrorCode joinErrorMessage joined locked loggedOut mobile name nameSortable pinned presenter raiseHand registeredAt role speechLocale captionLocale userId
 meeting{ended endedReasonCode endedByUserName logoutUrl}
 lastBreakoutRoom{isUserCurrentlyInRoom sequence shortName}
 breakoutRoomsSummary{totalOfBreakoutRooms totalOfIsUserCurrentlyInRoom totalOfShowInvitation totalOfJoinURL}
 cameras{streamId} voice{joined spoke listenOnly deafened listenOnlyInputDevice} userLockSettings{disablePublicChat} sessionCurrent{enforceLayout}
+}}"""
+CURRENT_USER_STATE_4_0_7 = """subscription SBCCurrentUserState{user_current{
+authToken avatar webcamBackground away clientType color ejectReason ejectReasonCode ejected reactionEmoji extId guest guestStatus whiteboardWriteAccess inactivityWarningDisplay inactivityWarningTimeoutSecs isDialIn isModerator logoutUrl currentlyInMeeting joinErrorCode joinErrorMessage joined locked loggedOut mobile bot name nameSortable pinned presenter raiseHand requestedPresenter registeredAt requestedUnmuteByMod role speechLocale captionLocale userId
+meeting{ended endedReasonCode endedByUserName logoutUrl}
+lastBreakoutRoom{isUserCurrentlyInRoom sequence shortName}
+breakoutRoomsSummary{totalOfBreakoutRooms totalOfIsUserCurrentlyInRoom totalOfShowInvitation totalOfJoinURL}
+cameras{streamId} voice{joined spoke listenOnly deafened listenOnlyInputDevice} userLockSettings{disablePublicChat} sessionCurrent{enforceLayout}
+livekitRooms(order_by:{roomName:asc}){roomName purpose token}
 }}"""
 USER_JOIN_MEETING = "mutation SBCUserJoinMeeting($authToken:String!,$clientType:String!,$clientIsMobile:Boolean!){userJoinMeeting(authToken:$authToken,clientType:$clientType,clientIsMobile:$clientIsMobile)}"
 

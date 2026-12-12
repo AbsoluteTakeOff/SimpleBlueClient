@@ -22,5 +22,7 @@ SBC uses named, typed controllers instead of raw GraphQL strings.
    client.plugins.listen(print, plugin="my-plugin")
 
 Read APIs include polls, breakouts, cameras, recordings, guests, captions, and
-whiteboard annotations. All 109 source-derived mutation methods remain available
-through ``client.actions`` and ``client.mutation``.
+whiteboard annotations. ``client.actions`` and ``client.mutation`` expose the
+complete mutation registry for the selected BBB version: 109 actions for the
+3.0.32 baseline and 113 for BBB 4.0.7. See :doc:`compatibility` for version
+selection and controller argument differences.

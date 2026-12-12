@@ -79,7 +79,7 @@ class ExtensionSessionFormatTests(unittest.TestCase):
         self.assertIn("observer_version: CAPTURE_OBSERVER_VERSION", source)
         self.assertIn("media?.observer_version !== 4", popup_source)
         self.assertIn("capture?.media?.observer_version >= 4", worker_source)
-        self.assertEqual(manifest["version"], "1.0.11")
+        self.assertEqual(manifest["version"], "1.0.12")
 
     def test_session_loader_preserves_extracted_sfu_negotiation_settings(self):
         session = {

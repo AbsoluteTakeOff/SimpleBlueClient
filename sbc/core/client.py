@@ -17,7 +17,9 @@ from .events import EventEmitter
 from .graphql import (CHAT_MESSAGES, CHATS, CURRENT_USER, CURRENT_USER_STATE, MEETING,
                       PRESENTATION, USERS,
                       USER_JOIN_MEETING, VOICE_ACTIVITY, POLL_RESULTS, TIMER, MEETING_STATE,
-                      PRESENTATIONS, PRESENTATION_UPLOAD_TOKEN, BREAKOUT_LIFECYCLE, GraphQLClient)
+                      MEETING_STATE_4_0_7, CURRENT_USER_STATE_4_0_7,
+                      PRESENTATIONS, PRESENTATION_UPLOAD_TOKEN,
+                      BREAKOUT_LIFECYCLE, GraphQLClient)
 from .exceptions import ConnectionError, GraphQLError, SessionError
 from .logging import get_logger
 from ..models import ChatMessage, Meeting, Presentation, PresentationDocument, User
@@ -27,7 +29,7 @@ from ..audio import AudioController
 from ..transcription import TranscriptionController
 from ..operations import Actions
 from .session import SBCSession
-from ..schema import BBBTable, TABLE_EVENTS, schema
+from ..schema import BBBTable, TABLE_EVENTS, catalogs
 from .utils import public_chat_id
 from .websocket import GraphQLWebSocket, Subscription, SubscriptionMultiplexer
 from ..controllers import (BreakoutsController, CamerasController, CaptionsController, ExternalVideoController,
@@ -140,6 +142,12 @@ class ChatController:
     def remove_reaction(self, chat_id: str, message_id: str, emoji: str) -> dict[str, Any]:
         return self._client.actions.chatDeleteMessageReaction(chatId=chat_id, messageId=message_id, reactionEmoji=emoji)
 
+    def pin(self, chat_id: str, message_id: str, pinned: bool = True) -> dict[str, Any]:
+        """Pin or unpin a chat message (available in BBB 4.0.7)."""
+        if self._client.bbb_version != "4.0.7":
+            raise NotImplementedError("chat message pinning is not in the bundled BBB 3.0.32 action schema")
+        return self._client.actions.chatSetPinned(chatId=chat_id, messageId=message_id, pinned=pinned)
+
     def clear_public_history(self) -> dict[str, Any]:
         return self._client.actions.chatPublicClearHistory()
 
@@ -156,6 +164,21 @@ class UsersController:
     def unmute(self, user_id: str) -> dict[str, Any]: return self._client.actions.userSetMuted(userId=user_id, muted=False)
     def remove(self, user_id: str, *, ban: bool = False) -> dict[str, Any]:
         return self._client.actions.userEjectFromMeeting(userId=user_id, banUser=ban)
+
+    def request_presenter(self, *, requested: bool = True, user_id: str | None = None,
+                          approved: bool | None = None) -> dict[str, Any]:
+        """Request or moderate a presenter request (BBB 4.0.7)."""
+        if self._client.bbb_version != "4.0.7":
+            raise NotImplementedError("presenter requests are not in the bundled BBB 3.0.32 action schema")
+        return self._client.actions.userSetPresenterRequest(
+            requestedPresenter=requested, userId=user_id, approved=approved,
+        )
+
+    def answer_unmute_request(self, user_id: str) -> dict[str, Any]:
+        """Answer the BBB 4.0.7 unmute-request flow for a user."""
+        if self._client.bbb_version != "4.0.7":
+            raise NotImplementedError("unmute request answers are not in the bundled BBB 3.0.32 action schema")
+        return self._client.actions.userUnmuteRequestAnswer(userId=user_id)
 
 
 class PresentationController:
@@ -188,6 +211,8 @@ class PresentationController:
         return self._client.actions.presentationRemove(presentationId=presentation_id)
 
     def export(self, presentation_id: str, *, file_state_type: str | None = None) -> dict[str, Any]:
+        if self._client.bbb_version == "4.0.7":
+            file_state_type = file_state_type or "CONVERTED"
         return self._client.actions.presentationExport(presentationId=presentation_id, fileStateType=file_state_type)
 
     def set_downloadable(self, presentation_id: str, enabled: bool = True, *, file_state_type: str = "CONVERTED") -> dict[str, Any]:
@@ -290,14 +315,30 @@ class MeetingController:
 
 class SBCClient(EventEmitter):
     """An independent authenticated connection to one BBB meeting."""
-    def __init__(self, session: SBCSession, *, connect: bool = True, session_path: str | Path | None = None, auto_join: bool = True, listen_only: bool = True):
+    def __init__(self, session: SBCSession, *, connect: bool = True, session_path: str | Path | None = None,
+                 auto_join: bool = True, listen_only: bool = True, bbb_version: str | None = None):
         super().__init__()
         self.session = session
+        detected_version = (
+            session.metadata.get("bbb_version")
+            or session.metadata.get("bbbVersion")
+            or session.snapshot.get("bbb_version")
+            or session.snapshot.get("bbbVersion")
+        )
+        selected_version = str(bbb_version or detected_version or "3.0.32").strip()
+        aliases = {"3": "3.0.32", "3.0": "3.0.32", "4": "4.0.7", "4.0": "4.0.7"}
+        self.bbb_version = aliases.get(selected_version, selected_version)
+        if self.bbb_version not in {"3.0.32", "4.0.7"}:
+            raise ValueError(
+                f"no bundled runtime coverage for BBB {self.bbb_version!r}; "
+                "select 3.0.32 or 4.0.7 explicitly"
+            )
+        self.schema_catalog = catalogs.get(self.bbb_version)
         self.session_path = Path(session_path) if session_path is not None else None
         self.transport = GraphQLWebSocket(session)
         self.graphql = GraphQLClient(self.transport, on_error=self._handle_graphql_error)
         self.chat = ChatController(self)
-        self.actions = Actions(self)
+        self.actions = Actions(self, version=self.bbb_version)
         self.users = UsersController(self)
         self.presentation = PresentationController(self)
         self.media = MediaController(self)
@@ -358,7 +399,8 @@ class SBCClient(EventEmitter):
         self.close()
 
     @classmethod
-    def from_file(cls, path: str | Path, *, connect: bool = True, auto_join: bool = True, listen_only: bool = True) -> "SBCClient":
+    def from_file(cls, path: str | Path, *, connect: bool = True, auto_join: bool = True,
+                  listen_only: bool = True, bbb_version: str | None = None) -> "SBCClient":
         session = SBCSession.load(path)
         # Store the resolved loaded path so refreshed credentials can be saved
         # directly back into the portable .sbc package.
@@ -366,7 +408,8 @@ class SBCClient(EventEmitter):
         if not requested.is_file():
             for root in (Path.cwd(), Path.cwd() / "sessions", Path.cwd() / "examples", Path(__file__).resolve().parent.parent / "sessions", Path(__file__).resolve().parent.parent / "examples"):
                 if (root / requested).is_file(): requested = root / requested; break
-        return cls(session, connect=connect, session_path=requested, auto_join=auto_join, listen_only=listen_only)
+        return cls(session, connect=connect, session_path=requested, auto_join=auto_join,
+                   listen_only=listen_only, bbb_version=bbb_version)
     def save_session(self, path: str | Path | None = None) -> Path:
         target = Path(path) if path is not None else self.session_path
         if target is None: raise ValueError("provide a path for a session that was not loaded from a file")
@@ -633,7 +676,7 @@ class SBCClient(EventEmitter):
         return [User.from_graphql(row) for row in data.get("user", [])]
 
     def mutation(self, name: str, /, **variables: Any) -> dict[str, Any]:
-        """Run any of the 109 BBB action mutations by its schema name."""
+        """Run a mutation from the action registry for the selected BBB version."""
         return self.actions.call(name, **variables)
 
     def on(self, event: str, handler=None, *, priority: int = 0, when=None):
@@ -715,10 +758,10 @@ class SBCClient(EventEmitter):
             raise RuntimeError("register custom subscriptions before client.run()")
         self._custom_streams.append((query, dict(variables or {}), handler))
 
-    def watch_table(self, table: BBBTable | str, fields: str, *, event: str | None = None,
+    def watch_table(self, table: BBBTable | str, fields: str | None = None, *, event: str | None = None,
                     name: str = "SBCStream", arguments: str = "",
                     variables: dict[str, Any] | None = None) -> str:
-        """Expose any BBB 3.0.32 schema table as an SBC event.
+        """Expose a table from the selected BBB schema as an SBC event.
 
         Example::
 
@@ -729,7 +772,7 @@ class SBCClient(EventEmitter):
 
         Register the table subscription before :meth:`run`.
         """
-        return schema.watch_event(
+        return self.schema_catalog.watch_event(
             self, table, fields, event=event, name=name,
             arguments=arguments, variables=variables,
         )
@@ -759,11 +802,17 @@ class SBCClient(EventEmitter):
             "chats": (CHATS, {}, self._watch_chats),
             "presentation": (PRESENTATION, {}, self._watch_presentation),
             "meeting": (MEETING, {}, self._watch_meeting),
-            "meeting_state": (MEETING_STATE, {}, self._watch_meeting_state),
+            "meeting_state": (
+                MEETING_STATE_4_0_7 if self.bbb_version == "4.0.7" else MEETING_STATE,
+                {}, self._watch_meeting_state,
+            ),
             "polls": (POLL_RESULTS, {}, self._watch_polls),
             "breakouts": (BREAKOUT_LIFECYCLE, {}, self._watch_breakouts),
             "timer": (TIMER, {}, self._watch_timer),
-            "current_user": (CURRENT_USER_STATE, {}, self._watch_current_user),
+            "current_user": (
+                CURRENT_USER_STATE_4_0_7 if self.bbb_version == "4.0.7" else CURRENT_USER_STATE,
+                {}, self._watch_current_user,
+            ),
         }
         streams = [available_streams[name] for name in sorted(self._enabled_event_streams)]
         streams.extend(self._custom_streams)

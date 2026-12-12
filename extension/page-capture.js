@@ -273,6 +273,10 @@
 
   const session = () => {
     const media = mediaStatus();
+    const bbbVersion = window.meetingClientSettings?.public?.app?.bbbServerVersion;
+    const normalizedBbbVersion = typeof bbbVersion === "string" && /^\d+\.\d+(?:\.\d+)?$/.test(bbbVersion)
+      ? bbbVersion
+      : null;
     return {
       detected: state.detected,
       media,
@@ -282,6 +286,7 @@
         exported_by: "SBC Session Extractor",
         exported_at: new Date().toISOString(),
         page_url: location.href,
+        ...(normalizedBbbVersion ? { bbb_version: normalizedBbbVersion } : {}),
       },
       server: location.origin,
       websocket_url: state.websocketUrl,

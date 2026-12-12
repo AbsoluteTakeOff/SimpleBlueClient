@@ -1,5 +1,13 @@
 # Changelog — SmallBlueClient
 
+## 0.5.0 — BBB 4.0.7 source coverage
+
+- Added BBB 4.0.7's complete 113-mutation action registry, with action-SDL and HTML5 operation contracts represented in generated signatures.
+- Bundled an 85-type BBB 4.0.7 schema catalog, including 64 subscription-root tables and nested Hasura helper types, fields, and relationships.
+- Added 4.0.7-aware client/schema selection from exported session metadata or an explicit ``bbb_version="4.0.7"`` argument.
+- Added 4.0.7-compatible meeting/current-user event selections and retained generic versioned table subscriptions.
+- Added version-aware controller argument mappings and expanded API, compatibility, and schema generation documentation.
+
 ## 0.4.4 — LiveKit receive and session extraction
 
 - Native LiveKit receive now uses the ICE/TURN servers and relay policy captured from BBB's authenticated session.

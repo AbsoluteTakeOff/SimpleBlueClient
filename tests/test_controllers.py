@@ -41,6 +41,29 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(self.transport.last_variables["disableCam"])
         self.assertTrue(self.transport.last_variables["lockOnJoin"])
 
+    def test_bbb_407_controller_arguments_follow_current_html5_operations(self):
+        client = SBCClient(
+            SBCSession(server="https://bbb.example", websocket_url="wss://bbb.example/graphql"),
+            connect=False, bbb_version="4.0.7",
+        )
+        transport = Transport(); client.graphql.transport = transport
+
+        client.breakouts.create([sbc.BreakoutRoom("Room", 1)], duration_minutes=5)
+        self.assertEqual(transport.last_variables["durationInSeconds"], 300)
+        self.assertIn("inheritLockSettings", transport.last_variables)
+        client.breakouts.set_time(2)
+        self.assertEqual(transport.last_variables, {"timeInSeconds": 120})
+
+        client.captions.submit_transcript("t1", "hello", "en", caption_type="speech")
+        self.assertEqual(transport.last_variables["captionType"], "speech")
+        client.captions.speech_options(partial_utterances=True)
+        self.assertEqual(transport.last_variables["minUtteranceLength"], 1.0)
+
+        client.locks.set(LockSettings(presenter_policy="moderatorOnly"))
+        self.assertEqual(transport.last_variables["presenterPolicy"], "moderatorOnly")
+        client.presentations.export("pres-1")
+        self.assertEqual(transport.last_variables["fileStateType"], "CONVERTED")
+
     def test_media_group_models_and_plugin_dashboard_are_ergonomic(self):
         participant = MediaGroupParticipant("u1", sender=True)
         self.client.media_groups.create("group-1", sbc.MediaType.AUDIO, senders=[participant])

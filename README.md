@@ -140,9 +140,10 @@ The retired v5 automation extension is stored locally in
 
 ## Escape hatch: source-derived actions
 
-High-level controllers cover normal tasks. For experiments, all 109 BBB
-mutations are embedded in the installed Python package and are validated before
-they are sent. Both BBB camelCase and clean Python snake_case are supported:
+High-level controllers cover normal tasks. For experiments, every action in
+the selected bundled BBB registry is embedded in the Python package (109 for
+3.0.32; 113 for 4.0.7) and validated before it is sent. Both BBB camelCase and
+clean Python snake_case are supported:
 
 ```python
 client.actions.userSetMuted(userId="user-id", muted=True)
@@ -179,8 +180,9 @@ Meeting streams provide `meeting_updated`, `screenshare_started`,
 `timer_updated`, `timer_started`, `timer_stopped`, `timer_elapsed`, and
 current-user events including `current_user_joined` and `current_user_ejected`.
 
-Every field in the BBB 3.0.32 user, current-user, and meeting subscriptions also
-gets a generated change handler. For example:
+Every field in the selected built-in user, current-user, and meeting
+subscriptions also gets a generated change handler. The bundled event streams
+use version-specific selections for BBB 3.0.32 and 4.0.7. For example:
 
 ```python
 @bot.on("user_role_changed")
@@ -202,8 +204,8 @@ async def greet_guest(user):
 bot.off("user_joined", greet_guest)
 ```
 
-For any BBB 3.0.32 schema table, use the embedded source-backed catalog before
-`run`:
+For any table in the selected BBB schema, use its embedded source-backed
+catalog before `run`:
 
 ```python
 bot.watch_table(
@@ -216,11 +218,15 @@ def notification(rows):
     print(rows)
 ```
 
-`sbc.BBBTable` contains every table listed in the bundled BBB 3.0.32 GraphQL
-schema. `sbc.schema.subscription(...)` is also available when a raw operation
-string is useful.
+`sbc.BBBTable` contains the BBB 3.0.32 baseline table names. For versioned
+catalogs use `sbc.catalogs.get("4.0.7")` (or `client.schema_catalog`); it
+contains 64 subscription-root tables and all 85 table/view/helper type entries,
+their scalar fields, and relationships from BBB 4.0.7's schema and Hasura
+metadata. `sbc.schema.subscription(...)` is also available
+when a raw operation string is useful.
 
-All 109 built-in BBB action methods also have lifecycle handlers. For example,
+All built-in BBB action methods for the selected version also have lifecycle
+handlers. For example,
 `userSetMuted` emits `action_started`, `action_completed`, and `action_failed`,
 plus `action_user_set_muted_started`, `action_user_set_muted_completed`, and
 `action_user_set_muted_failed`. The same pattern is generated for every action
@@ -392,15 +398,19 @@ when you explicitly want to persist updated session data.
 
 ## Current BBB mapping
 
-BBB 4.0.7's LiveKit session-capture and receive path is supported, including
-primary-room token selection and captured ICE/TURN/relay configuration. This
-does not imply full GraphQL action parity: the operation mapping below and the
-bundled schema/action registry are based on BBB 3.0.32.
+BBB 4.0.7's source-derived GraphQL surface is bundled alongside the 3.0.32
+baseline: all 113 mutations in its `actions.graphql`, a versioned catalog of
+its documented schema tables/fields/relationships, version-aware high-level
+argument mappings, and version-specific built-in event selections. The LiveKit
+session-capture and receive path is also supported, including primary-room
+token selection and captured ICE/TURN/relay configuration.
 
-The operation mapping was taken from the bundled BBB 3.0.32 source:
-`bbb-graphql-actions` and `bigbluebutton-html5`. It uses `chatSendMessage`,
-`userSetMuted`, `meetingSetMuted`, `userEjectFromMeeting`, `presentationSetPage`,
-and `meetingEnd` rather than guessed mutation names.
+SBC's hand-written high-level operations and controller argument mappings are
+source-backed against the corresponding BBB release. The generic versioned
+`client.actions` registry is generated from BBB's `metadata/actions.graphql`;
+custom queries and subscriptions can be issued through `client.graphql` or
+`client.watch`. Server permissions and deployment-specific schema extensions
+remain server-controlled.
 
 ## Documentation site
 

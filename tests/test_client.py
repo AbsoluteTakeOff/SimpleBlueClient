@@ -4,7 +4,9 @@ from pathlib import Path
 import tempfile
 
 from sbc.core.client import SBCClient
-from sbc.core.graphql import USERS, VOICE_ACTIVITY
+from sbc.core.exceptions import MutationValidationError
+from sbc.core.graphql import (CURRENT_USER_STATE_4_0_7, MEETING_STATE_4_0_7,
+                              USERS, VOICE_ACTIVITY)
 from sbc.core.session import SBCSession
 
 class Transport:
@@ -52,6 +54,53 @@ class ClientTests(unittest.TestCase):
         self.assertIn("userSetMuted", transport.last_query)
         self.assertEqual(transport.last_variables, {"userId": "u1", "muted": True})
         self.assertEqual(completed[0][0], {"userId": "u1", "muted": True})
+
+    def test_bbb_407_registry_and_client_selection(self):
+        client = SBCClient(
+            SBCSession(server="https://bbb.example", websocket_url="wss://bbb.example/graphql"),
+            connect=False, bbb_version="4.0.7",
+        )
+        transport = Transport(); client.graphql.transport = transport
+        self.assertEqual(client.bbb_version, "4.0.7")
+        self.assertEqual(len(client.actions.names), 113)
+        self.assertIn("breakoutRoomUnassignUser", client.actions.names)
+        self.assertIn("chatSetPinned", client.actions.names)
+        self.assertEqual(
+            client.actions.schema("userUnmuteRequestAnswer").arguments[0].graphql_type,
+            "String!",
+        )
+        with self.assertRaisesRegex(MutationValidationError, "userId"):
+            client.actions.build("userUnmuteRequestAnswer")
+        document, variables = client.actions.build("breakoutRoomSetTime", timeInSeconds=120)
+        self.assertIn("$timeInSeconds:Int!", document)
+        self.assertEqual(variables, {"timeInSeconds": 120})
+        client.chat.pin("chat", "message", True)
+        self.assertIn("chatSetPinned", transport.last_query)
+        self.assertEqual(transport.last_variables, {
+            "chatId": "chat", "messageId": "message", "pinned": True,
+        })
+
+    def test_session_version_metadata_selects_bundled_action_registry(self):
+        client = SBCClient(
+            SBCSession(
+                server="https://bbb.example", websocket_url="wss://bbb.example/graphql",
+                metadata={"bbb_version": "4.0.7"},
+            ),
+            connect=False,
+        )
+        self.assertEqual(client.bbb_version, "4.0.7")
+        self.assertIn("userSetPresenterRequest", client.actions.names)
+
+    def test_bbb_407_built_in_event_streams_use_407_schema_selections(self):
+        client = SBCClient(
+            SBCSession(server="https://bbb.example", websocket_url="wss://bbb.example/graphql"),
+            connect=False, bbb_version="4.0.7",
+        )
+        self.assertIn("breakoutRoomsCommonProperties", MEETING_STATE_4_0_7)
+        self.assertIn("presenterPolicy", MEETING_STATE_4_0_7)
+        self.assertIn("breakoutRoomsSummary{", CURRENT_USER_STATE_4_0_7)
+        self.assertIn("livekitRooms(", CURRENT_USER_STATE_4_0_7)
+        self.assertEqual(client.schema_catalog.version, "4.0.7")
 
     def test_chat_uses_bbb_public_chat_group_not_meeting_id(self):
         client = SBCClient(SBCSession(

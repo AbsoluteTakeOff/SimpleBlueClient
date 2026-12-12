@@ -56,11 +56,30 @@ class BreakoutsController(_Controller):
     def list(self) -> list[BreakoutRoom]:
         return [BreakoutRoom.from_graphql(row) for row in self._read(BREAKOUT_ROOMS, "breakoutRoom")]
 
-    def create(self, rooms: Iterable[BreakoutRoom], *, duration_minutes: int, record: bool = False, capture_notes: bool = False, capture_slides: bool = False, invite_moderators: bool = False) -> dict[str, Any]:
-        return self._call("breakoutRoomCreate", record=record, captureNotes=capture_notes, captureSlides=capture_slides, durationInMinutes=duration_minutes, sendInviteToModerators=invite_moderators, rooms=[room.input() for room in rooms])
+    def create(self, rooms: Iterable[BreakoutRoom], *, duration_minutes: int, record: bool = False,
+               capture_notes: bool = False, capture_slides: bool = False,
+               invite_moderators: bool = False, inherit_lock_settings: bool = False) -> dict[str, Any]:
+        room_inputs = [room.input() for room in rooms]
+        if self._client.bbb_version == "4.0.7":
+            return self._call(
+                "breakoutRoomCreate", record=record, captureNotes=capture_notes,
+                captureSlides=capture_slides, durationInSeconds=duration_minutes * 60,
+                sendInviteToModerators=invite_moderators,
+                inheritLockSettings=inherit_lock_settings, rooms=room_inputs,
+            )
+        return self._call("breakoutRoomCreate", record=record, captureNotes=capture_notes,
+                          captureSlides=capture_slides, durationInMinutes=duration_minutes,
+                          sendInviteToModerators=invite_moderators, rooms=room_inputs)
     def end_all(self) -> dict[str, Any]: return self._call("breakoutRoomEndAll")
     def move(self, user_id: str, *, from_room: str, to_room: str) -> dict[str, Any]: return self._call("breakoutRoomMoveUser", userId=user_id, fromBreakoutRoomMeetingId=from_room, toBreakoutRoomMeetingId=to_room)
-    def set_time(self, minutes: int) -> dict[str, Any]: return self._call("breakoutRoomSetTime", timeInMinutes=minutes)
+    def set_time(self, minutes: int) -> dict[str, Any]:
+        if self._client.bbb_version == "4.0.7":
+            return self._call("breakoutRoomSetTime", timeInSeconds=minutes * 60)
+        return self._call("breakoutRoomSetTime", timeInMinutes=minutes)
+    def unassign(self, user_id: str, breakout_room_id: str) -> dict[str, Any]:
+        return self._call("breakoutRoomUnassignUser", userId=user_id, breakoutRoomMeetingId=breakout_room_id)
+    def call_moderator(self, breakout_room_id: str) -> dict[str, Any]:
+        return self._call("breakoutRoomCallModerator", breakoutRoomId=breakout_room_id)
     def message_all(self, text: str) -> dict[str, Any]: return self._call("breakoutRoomSendMessageToAll", message=text)
     def request_join_url(self, room_id: str) -> dict[str, Any]: return self._call("breakoutRoomRequestJoinUrl", breakoutRoomMeetingId=room_id)
     def dismiss_invite(self) -> dict[str, Any]: return self._call("breakoutRoomSetInviteDismissed")
@@ -74,16 +93,27 @@ class CaptionsController(_Controller):
     def add_locale(self, locale: str) -> dict[str, Any]: return self._call("captionAddLocale", locale=locale)
     def set_locale(self, locale: str, provider: CaptionProvider | str = CaptionProvider.DEFAULT) -> dict[str, Any]: return self._call("userSetCaptionLocale", locale=locale, provider=enum_value(provider))
     def submit(self, caption: Caption) -> dict[str, Any]: return self._call("captionSubmitText", transcriptId=caption.transcript_id, start=caption.start, end=caption.end, text=caption.text, transcript=caption.text, locale=caption.locale, isFinal=caption.final)
-    def submit_transcript(self, transcript_id: str, text: str, locale: str) -> dict[str, Any]:
-        return self._call("captionSubmitTranscript", transcriptId=transcript_id, transcript=text, locale=locale)
+    def submit_transcript(self, transcript_id: str, text: str, locale: str,
+                          *, caption_type: str | None = None) -> dict[str, Any]:
+        variables = {"transcriptId": transcript_id, "transcript": text, "locale": locale}
+        if self._client.bbb_version == "4.0.7":
+            if not caption_type:
+                raise ValueError("BBB 4.0.7 captionSubmitTranscript requires caption_type")
+            variables["captionType"] = caption_type
+        return self._call("captionSubmitTranscript", **variables)
     def speech_locale(self, locale: str, provider: CaptionProvider | str = CaptionProvider.DEFAULT) -> dict[str, Any]:
         return self._call("userSetSpeechLocale", locale=locale, provider=enum_value(provider))
     def speech_options(self, *, partial_utterances: bool, min_utterance_length: float | None = None) -> dict[str, Any]:
+        if self._client.bbb_version == "4.0.7" and min_utterance_length is None:
+            min_utterance_length = 1.0  # BBB 4.0.7 HTML5 initial setting
         return self._call("userSetSpeechOptions", partialUtterances=partial_utterances, minUtteranceLength=min_utterance_length)
 
 
 class SharedNotesController(_Controller):
-    def create(self, external_id: str) -> dict[str, Any]: return self._call("sharedNotesCreateSession", sharedNotesExtId=external_id)
+    def create(self, external_id: str) -> dict[str, Any]:
+        if self._client.bbb_version == "4.0.7":
+            raise NotImplementedError("BBB 4.0.7 removed sharedNotesCreateSession from its action schema")
+        return self._call("sharedNotesCreateSession", sharedNotesExtId=external_id)
     def pin(self, external_id: str, pinned: bool = True) -> dict[str, Any]: return self._call("sharedNotesSetPinned", sharedNotesExtId=external_id, pinned=pinned)
 
 
@@ -340,7 +370,10 @@ class LocksController(_Controller):
     """Meeting lock settings with a complete typed BBB input object."""
 
     def set(self, settings: LockSettings) -> dict[str, Any]:
-        return self._call("meetingLockSettingsSetProps", **settings.input())
+        return self._call(
+            "meetingLockSettingsSetProps",
+            **settings.input(include_presenter_policy=self._client.bbb_version == "4.0.7"),
+        )
 
     def user_public_chat(self, user_id: str, *, disabled: bool) -> dict[str, Any]:
         return self._call("userSetUserLockSettings", userId=user_id, disablePubChat=disabled)

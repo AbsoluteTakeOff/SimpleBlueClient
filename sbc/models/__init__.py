@@ -40,13 +40,14 @@ class User:
     @classmethod
     def from_graphql(cls, value: dict[str, Any]) -> "User":
         voice = value.get("voice") or {}
+        meeting = value.get("meeting") or {}
         cameras = value.get("cameras") or []
         return cls(
             id=value.get("userId", value.get("id", "")), name=value.get("name", ""),
             is_moderator=bool(value.get("isModerator", False)), is_presenter=bool(value.get("presenter", value.get("isPresenter", False))),
             in_meeting=bool(value.get("currentlyInMeeting", True)), hand_raised=bool(value.get("raiseHand", False)),
             voice_joined=bool(voice.get("joined", False)), muted=bool(voice.get("muted", False)), talking=bool(voice.get("talking", False)),
-            meeting_id=value.get("meetingId"), external_id=value.get("extId"), role=value.get("role"), color=value.get("color"), avatar=value.get("avatar"),
+            meeting_id=value.get("meetingId") or meeting.get("meetingId"), external_id=value.get("extId"), role=value.get("role"), color=value.get("color"), avatar=value.get("avatar"),
             away=bool(value.get("away", False)), reaction_emoji=value.get("reactionEmoji"), pinned=bool(value.get("pinned", False)), locked=bool(value.get("locked", False)),
             authed=bool(value.get("authed", False)), mobile=bool(value.get("mobile", False)), bot=bool(value.get("bot", False)), guest=bool(value.get("guest", False)),
             client_type=value.get("clientType"), disconnected=bool(value.get("disconnected", False)), logged_out=bool(value.get("loggedOut", False)),
@@ -254,6 +255,7 @@ class LockSettings:
     lock_on_join_configurable: bool = False
     hide_viewers_cursor: bool = False
     hide_viewers_annotation: bool = False
+    presenter_policy: str = "requireApproval"
 
     @classmethod
     def from_graphql(cls, value: dict[str, Any]) -> "LockSettings":
@@ -268,11 +270,12 @@ class LockSettings:
             lock_on_join_configurable=bool(value.get("lockOnJoinConfigurable", False)),
             hide_viewers_cursor=bool(value.get("hideViewersCursor", False)),
             hide_viewers_annotation=bool(value.get("hideViewersAnnotation", False)),
+            presenter_policy=str(value.get("presenterPolicy", "requireApproval")),
         )
 
-    def input(self) -> dict[str, bool]:
+    def input(self, *, include_presenter_policy: bool = False) -> dict[str, Any]:
         """Return the complete BBB ``meetingLockSettingsSetProps`` input."""
-        return {
+        value: dict[str, Any] = {
             "disableCam": self.disable_camera,
             "disableMic": self.disable_microphone,
             "disablePrivChat": self.disable_private_chat,
@@ -284,6 +287,9 @@ class LockSettings:
             "hideViewersCursor": self.hide_viewers_cursor,
             "hideViewersAnnotation": self.hide_viewers_annotation,
         }
+        if include_presenter_policy:
+            value["presenterPolicy"] = self.presenter_policy
+        return value
 
 
 @dataclass(frozen=True, slots=True)
