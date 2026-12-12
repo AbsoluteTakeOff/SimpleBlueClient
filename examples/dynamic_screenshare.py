@@ -9,7 +9,7 @@ from pathlib import Path
 import sbc
 
 
-SESSION = Path(__file__).with_name("5.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 
 
 def main() -> None:

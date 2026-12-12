@@ -23,10 +23,11 @@ from .models import (BreakoutRoom, Camera, Caption, Chat, ChatMessage, ExternalV
                      PollOption, Presentation, Recording, Screenshare, SharedNotesSession,
                      Timer, User, WhiteboardAnnotation, WhiteboardCursor,
                      PresentationDocument)
+from .chat import ChatMarkdown
 from .schema import BBBTable, SchemaCatalog, catalogs, schema
 from .core.exceptions import SBCError, SessionError, ConnectionError, GraphQLError, PermissionDenied, MutationNotFound, MutationValidationError, MediaStalledError
 
-__version__ = "0.4.2"
+__version__ = "0.4.4"
 
 def client(session_file: str | Path, *, connect: bool = True, auto_join: bool = True, listen_only: bool = True) -> SBCClient:
     """Load an exported ``.sbc`` session and return an independent client."""
@@ -43,7 +44,7 @@ __all__ = [
     "AudioController", "AudioFrame", "AudioRecorder", "AudioTrackInfo", "TranscriptionController", "LiveTranscription", "TranscriptSegment", "TranscriptionUnavailableError",
     "EnduranceMonitor", "ReliabilityReport", "ReliabilitySample", "Bot", "BotState", "CommandContext", "Rule",
     "enable_logging", "EVENTS", "schema", "catalogs", "SchemaCatalog", "BBBTable",
-    "Role", "GuestPolicy", "GuestApproval", "PollType", "MediaType", "MediaScope", "Event", "TranscriptionModel",
+    "Role", "GuestPolicy", "GuestApproval", "PollType", "MediaType", "MediaScope", "Event", "TranscriptionModel", "ChatMarkdown",
     "Layout", "CaptionProvider", "Reaction", "PresentationFileState", "BreakoutLifecycle", "User", "Meeting", "Chat", "ChatMessage",
     "Presentation", "PresentationDocument", "Poll", "PollOption", "Timer", "Camera", "Caption",
     "BreakoutRoom", "LockSettings", "Screenshare", "ExternalVideo", "Guest",

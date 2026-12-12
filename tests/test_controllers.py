@@ -98,3 +98,45 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(self.client.screenshare.active)
         self.client.screenshare.stop()
         stop.assert_called_once_with()
+
+    def test_chat_markdown_and_custom_unicode_reactions_are_forwarded_verbatim(self):
+        message = (
+            self.client.chat.markdown()
+            .heading("جلسهٔ امروز", level=2)
+            .paragraph("**Important** — details in `client.chat`.")
+            .quote("یک پیام راست‌چین\nبا چند خط")
+            .code_block("print('hello')\n```", language="python")
+            .build()
+        )
+
+        self.client.chat.send_markdown(message, chat_id="chat-1", reply_to="message-0")
+        self.assertIn("chatSendMessage", self.transport.last_query)
+        self.assertEqual(self.transport.last_variables["chatId"], "chat-1")
+        self.assertEqual(self.transport.last_variables["replyToMessageId"], "message-0")
+        self.assertEqual(self.transport.last_variables["chatMessageInMarkdownFormat"], message)
+        self.assertIn("جلسهٔ امروز", message)
+        self.assertIn("````python", message)  # fence safely exceeds the embedded triple ticks
+
+        self.client.chat.edit_markdown("chat-1", "message-0", "~~not assumed to render~~")
+        self.assertIn("chatEditMessage", self.transport.last_query)
+        self.assertEqual(self.transport.last_variables["chatMessageInMarkdownFormat"], "~~not assumed to render~~")
+
+        custom_emoji = "🛰️"
+        self.client.chat.react("chat-1", "message-0", custom_emoji)
+        self.assertEqual(self.transport.last_variables["reactionEmoji"], custom_emoji)
+        self.client.reactions.set(custom_emoji)
+        self.assertEqual(self.transport.last_variables["reactionEmoji"], custom_emoji)
+        self.client.reactions.set_status("🪻")
+        self.assertEqual(self.transport.last_variables["emoji"], "🪻")
+
+    def test_markdown_builder_validation_and_empty_reactions(self):
+        with self.assertRaises(ValueError):
+            self.client.chat.markdown().heading("bad", level=7)
+        with self.assertRaises(ValueError):
+            self.client.chat.markdown().bullet_list([])
+        with self.assertRaises(ValueError):
+            self.client.chat.send_markdown("  ")
+        with self.assertRaises(ValueError):
+            self.client.chat.react("chat-1", "message-0", " ")
+        with self.assertRaises(ValueError):
+            self.client.reactions.set("")

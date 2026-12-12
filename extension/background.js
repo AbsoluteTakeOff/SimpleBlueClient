@@ -7,6 +7,40 @@
  */
 const sessions = new Map();
 
+function liveKitTransportIsReady(capture) {
+  const media = capture?.media;
+  const token = capture?.session?.snapshot?.livekit?.token;
+  return media?.observer_version >= 4
+    && media.audio_provider === "livekit"
+    && media.livekit_peer_connection_state === "connected"
+    && typeof token === "string"
+    && token.length > 0;
+}
+
+function captureIsMediaReady(capture) {
+  return capture?.media?.observer_version >= 4
+    && (capture.media.ready === true || liveKitTransportIsReady(capture));
+}
+
+function sessionWithMediaReadiness(capture) {
+  if (!liveKitTransportIsReady(capture)) return capture.session;
+  const session = capture.session;
+  const snapshot = session.snapshot || {};
+  return {
+    ...session,
+    snapshot: {
+      ...snapshot,
+      media_capture: {
+        ...(snapshot.media_capture || {}),
+        ...capture.media,
+        ready: true,
+        readiness_basis: "livekit-audio-peer-connected",
+        reasons: [],
+      },
+    },
+  };
+}
+
 async function attachCookies(session, pageUrl) {
   if (!pageUrl) return session;
   const cookies = await chrome.cookies.getAll({ url: pageUrl });
@@ -29,12 +63,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Do not retain a GraphQL-only session. A saved session becomes usable for
     // SBC media only after the active BBB tab has completed its own audio
     // connection and browser-authorized TURN/ICE request.
-    if (!message.media?.ready) {
+    const capture = { session: message.session, media: message.media };
+    if (!captureIsMediaReady(capture)) {
       sessions.delete(tabId);
       sendResponse({ ok: true, skipped: "BBB media is not ready" });
       return;
     }
-    attachCookies(message.session, sender.tab.url)
+    attachCookies(sessionWithMediaReadiness(capture), sender.tab.url)
       .then((session) => {
         sessions.set(tabId, session);
         sendResponse({ ok: true });
@@ -54,13 +89,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const capture = await chrome.tabs.sendMessage(tab.id, { type: "SBC_GET_CAPTURE" });
         if (!capture?.detected) return sendResponse({ error: "No authenticated BBB GraphQL session detected in this tab" });
-        if (!capture.media?.ready) {
+        if (!captureIsMediaReady(capture)) {
           return sendResponse({
             error: "BBB media is not ready yet.",
             media: capture.media || null,
           });
         }
-        const session = await attachCookies(capture.session, tab.url);
+        const session = await attachCookies(sessionWithMediaReadiness(capture), tab.url);
         sessions.set(tab.id, session);
         sendResponse({ session });
       } catch (error) {

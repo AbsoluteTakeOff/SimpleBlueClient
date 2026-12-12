@@ -32,12 +32,28 @@ async function refresh() {
 
 function renderMediaRequired(media) {
   const reasons = Array.isArray(media?.reasons) ? media.reasons : [];
+  const provider = String(media?.audio_provider || "").toLowerCase();
+  const staleObserver = media?.observer_version !== 4;
+  const heading = staleObserver
+    ? "Refresh the BBB tab to update the extractor"
+    : provider === "livekit"
+    ? "Waiting for BBB LiveKit audio"
+    : provider && provider !== "bbb-webrtc-sfu"
+      ? `Unsupported BBB audio provider: ${provider}`
+      : "Connect BBB audio before export";
+  const instructions = staleObserver
+    ? "This meeting tab is still using an older capture script. After class, reload the BBB tab, join audio, and reopen this popup."
+    : provider === "livekit"
+    ? "This meeting uses LiveKit rather than the legacy BBB audio SFU. Join audio in BBB and wait for its media connection to become active."
+    : provider && provider !== "bbb-webrtc-sfu"
+      ? "This provider is not supported by the session extractor yet."
+      : "Select <b>Listen only</b> or <b>Microphone</b> in BBB. Wait until BBB shows the headphone or microphone icon, then reopen this popup.";
   const detail = reasons.length
     ? `<ul>${reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>`
     : "Join BBB audio before exporting.";
   statusElement.innerHTML = [
-    "<strong>Connect BBB audio before export</strong>",
-    "<p class=\"muted\">Select <b>Listen only</b> or <b>Microphone</b> in BBB. Wait until BBB shows the headphone or microphone icon, then reopen this popup.</p>",
+    `<strong>${escapeHtml(heading)}</strong>`,
+    `<p class=\"muted\">${instructions}</p>`,
     detail,
   ].join("");
 }

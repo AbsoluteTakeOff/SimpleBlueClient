@@ -38,6 +38,49 @@ class ExtensionSessionFormatTests(unittest.TestCase):
         self.assertIn("Connect BBB audio before export", popup_source)
         self.assertIn("BBB media is not ready yet.", worker_source)
 
+    def test_extractor_handles_livekit_audio_provider(self):
+        root = Path(__file__).resolve().parents[1]
+        page_source = (root / "extension" / "page-capture.js").read_text(encoding="utf-8")
+        popup_source = (root / "extension" / "popup.js").read_text(encoding="utf-8")
+
+        # BBB 3.x supplies bridge selection through meetingStaticData, while
+        # joined/listen-only state is in user_current.voice. LiveKit does not
+        # emit BBB AudioBroker's `webRTCAudioSuccess` message.
+        for field in (
+            "observeMeetingStaticData", "audioBridge", "cameraBridge",
+            "screenShareBridge", "payload?.payload?.data?.user_current",
+            "audioJoined", "liveKitAudioIsActive", "getTransceivers",
+            'audio_provider: "livekit"', "peerConnectionState === \"connected\"",
+            'membership?.purpose === "primary"', "input?.href", "force_relay:", "CAPTURE_OBSERVER_VERSION = 4",
+        ):
+            self.assertIn(field, page_source)
+        self.assertIn("Waiting for BBB LiveKit audio", popup_source)
+        self.assertIn("legacy BBB audio SFU", popup_source)
+        self.assertIn("older capture script", popup_source)
+
+    def test_worker_accepts_connected_livekit_audio_peer_when_voice_flag_is_missing_or_stale(self):
+        worker_source = (Path(__file__).resolve().parents[1] / "extension" / "background.js").read_text(encoding="utf-8")
+        for field in (
+            "function liveKitTransportIsReady", "media.audio_provider === \"livekit\"",
+            "media.livekit_peer_connection_state === \"connected\"",
+            "capture?.session?.snapshot?.livekit?.token", "observer_version >= 4",
+            'readiness_basis: "livekit-audio-peer-connected"',
+        ):
+            self.assertIn(field, worker_source)
+
+    def test_extractor_uses_authenticated_current_user_not_last_chat_author(self):
+        source = (Path(__file__).resolve().parents[1] / "extension" / "page-capture.js").read_text(encoding="utf-8")
+        popup_source = (Path(__file__).resolve().parents[1] / "extension" / "popup.js").read_text(encoding="utf-8")
+        worker_source = (Path(__file__).resolve().parents[1] / "extension" / "background.js").read_text(encoding="utf-8")
+        manifest = json.loads((Path(__file__).resolve().parents[1] / "extension" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("const raw = payload?.payload?.data?.user_current", source)
+        self.assertIn("...(typeof user.name === \"string\" ? { name: user.name } : {})", source)
+        self.assertNotIn("id: value.userId, name: value.name", source)
+        self.assertIn("observer_version: CAPTURE_OBSERVER_VERSION", source)
+        self.assertIn("media?.observer_version !== 4", popup_source)
+        self.assertIn("capture?.media?.observer_version >= 4", worker_source)
+        self.assertEqual(manifest["version"], "1.0.11")
+
     def test_session_loader_preserves_extracted_sfu_negotiation_settings(self):
         session = {
             "version": 1, "server": "https://bbb.example", "websocket_url": "wss://bbb.example/graphql",

@@ -1,11 +1,11 @@
-"""Publish ``test.mp3`` as the BBB microphone directly from Python."""
+"""Publish a local ``music.mp3`` as the BBB microphone directly from Python."""
 from pathlib import Path
 
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
-MEDIA = Path(__file__).with_name("test.mp3")
+SESSION = Path(__file__).with_name("teacher.sbc")
+MEDIA = Path(__file__).with_name("music.mp3")
 
 
 def main() -> None:
@@ -17,7 +17,7 @@ def main() -> None:
         client.media.audio.prepare(MEDIA)
         client.media.audio.play(MEDIA, loop=True)
         print("Audio status:", client.media.status()["audio"])
-        input("Playing test.mp3. Press Enter to stop... ")
+        input(f"Playing {MEDIA.name}. Press Enter to stop... ")
     except sbc.MediaConnectionError as error:
         print(f"Audio connection failed: {error}")
     except EOFError:

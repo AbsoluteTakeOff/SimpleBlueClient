@@ -5,7 +5,7 @@ import sys
 import sbc
 
 
-SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("test.sbc")
+SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("teacher.sbc")
 
 with sbc.client(SESSION, listen_only=False) as client:
     # Optional: pass a second command-line argument to monitor a looping clip.

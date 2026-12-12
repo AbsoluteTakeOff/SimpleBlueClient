@@ -13,7 +13,7 @@ from pathlib import Path
 import sbc
 
 
-SESSION = Path(__file__).with_name("meeting.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 OUTPUT = Path(__file__).with_name("recordings")
 
 

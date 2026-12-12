@@ -1,6 +1,17 @@
-# Changelog — Legacy Extension → SmallBlueClient 0.1.0
+# Changelog — SmallBlueClient
 
-## 0.4.3 ? Experimental incoming-audio capture
+## 0.4.4 — LiveKit receive and session extraction
+
+- Native LiveKit receive now uses the ICE/TURN servers and relay policy captured from BBB's authenticated session.
+- Improved LiveKit credential selection for BBB deployments that expose a primary LiveKit room token.
+- Failed LiveKit room connections are cleaned up so a subsequent retry can establish a fresh connection.
+- LiveKit receive-only clients no longer try to start the legacy BBB listener SFU.
+- The session extractor now identifies the configured BBB audio bridge and validates LiveKit readiness against the connected browser audio peer.
+- Added Markdown chat helpers, updated media/transcription examples, and expanded API/media documentation and regression tests.
+
+> **Experimental:** incoming audio capture and local transcription remain deployment-dependent.
+
+## 0.4.3 - Experimental incoming-audio capture
 
 - Fixed conversion of normalized floating-point decoded WebRTC audio into signed 16-bit PCM before recording and local transcription. This prevents Opus receive frames from being written as effectively silent WAV data.
 - ``live_transcript_textboard.py`` now saves captured audio and writes TXT/SRT transcript exports when it exits. It also prints completed transcript segments so capture/transcription and board rendering can be diagnosed separately.

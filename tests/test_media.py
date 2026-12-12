@@ -8,12 +8,15 @@ from unittest.mock import AsyncMock, Mock
 
 from sbc.media import (
     MediaController,
+    MediaConnectionError,
+    _LiveKitPublisher,
     _SFUAudioPublisher,
     _SFUListener,
     _SFUScreensharePublisher,
     _DynamicVisualTrack,
     _SilenceAudioTrack,
     _enable_bbb_legacy_sha1_fingerprint,
+    _livekit_room_options,
 )
 from sbc.media.visuals import TextBoard, VisualSurface
 
@@ -81,6 +84,135 @@ class MediaTests(unittest.TestCase):
         configuration = publisher._ice_configuration(force_relay=True)
         self.assertEqual(len(configuration.iceServers), 1)
         self.assertEqual(configuration.iceServers[0].urls, "turns:turn.example:5349")
+
+    def test_livekit_room_uses_the_captured_bbb_stun_turn_configuration(self) -> None:
+        class FakeRTC:
+            class IceTransportType:
+                TRANSPORT_RELAY = 0
+                TRANSPORT_NOHOST = 1
+                TRANSPORT_ALL = 2
+
+            @staticmethod
+            def IceServer(**kwargs):
+                return SimpleNamespace(**kwargs)
+
+            @staticmethod
+            def RtcConfiguration(**kwargs):
+                return SimpleNamespace(**kwargs)
+
+            @staticmethod
+            def RoomOptions(**kwargs):
+                return SimpleNamespace(**kwargs)
+
+        snapshot = {
+            "livekit": {"token": "test-token", "force_relay": True},
+            "ice_servers": {
+                "expires_at": "2099-01-01T00:00:00Z",
+                "stun_servers": [{"url": "stun:stun.example:3478"}],
+                "turn_servers": [
+                    {
+                        "url": "turns:turn.example:443?transport=tcp",
+                        "username": "turn-user", "password": "turn-pass",
+                    },
+                ],
+            },
+        }
+        options = _livekit_room_options(FakeRTC, snapshot)
+        self.assertTrue(options.auto_subscribe)
+        self.assertEqual(options.rtc_config.ice_transport_type, FakeRTC.IceTransportType.TRANSPORT_RELAY)
+        self.assertEqual([server.urls[0] for server in options.rtc_config.ice_servers], [
+            "stun:stun.example:3478", "turns:turn.example:443?transport=tcp",
+        ])
+        self.assertEqual(options.rtc_config.ice_servers[1].username, "turn-user")
+        self.assertEqual(options.rtc_config.ice_servers[1].password, "turn-pass")
+
+    def test_livekit_force_relay_fails_clearly_when_turn_credentials_are_expired(self) -> None:
+        class FakeRTC:
+            class IceTransportType:
+                TRANSPORT_RELAY = 0
+                TRANSPORT_ALL = 2
+
+            RoomOptions = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+            RtcConfiguration = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+            IceServer = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+
+        with self.assertRaisesRegex(MediaConnectionError, "re-export the .sbc session"):
+            _livekit_room_options(FakeRTC, {
+                "livekit": {"force_relay": True},
+                "ice_servers": {
+                    "expires_at": "2000-01-01T00:00:00Z",
+                    "turn_servers": [{"url": "turn:expired.example", "username": "u", "password": "p"}],
+                },
+            })
+
+    def test_livekit_backend_uses_authenticated_snapshot_token_without_legacy_query(self) -> None:
+        client = SimpleNamespace(
+            session=SimpleNamespace(snapshot={
+                "media_bridges": {"audio": "livekit", "camera": "livekit", "screenshare": "livekit"},
+                "livekit": {"token": "primary-room-token", "url": "wss://bbb.example/livekit"},
+            }),
+            graphql=Mock(),
+        )
+        media = MediaController(client)
+        backend = media._media_backend()
+        self.assertEqual(backend["audioBridge"], "livekit")
+        self.assertEqual(backend["livekit_token"], "primary-room-token")
+        client.graphql.execute.assert_not_called()
+
+    def test_livekit_receive_connect_passes_bbb_turn_config_to_room(self) -> None:
+        class FakeRTC:
+            class IceTransportType:
+                TRANSPORT_RELAY = 0
+                TRANSPORT_ALL = 2
+
+            class TrackKind:
+                @staticmethod
+                def Value(_name):
+                    return 1
+
+            IceServer = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+            RtcConfiguration = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+            RoomOptions = staticmethod(lambda **kwargs: SimpleNamespace(**kwargs))
+
+            def __init__(self):
+                self.last_room = None
+
+            def Room(self):
+                owner = self
+
+                class Room:
+                    def __init__(self):
+                        self.options = None
+
+                    def on(self, _event):
+                        return lambda callback: callback
+
+                    async def connect(self, _url, _token, options):
+                        self.options = options
+                        owner.last_room = self
+
+                    async def disconnect(self):
+                        return None
+
+                return Room()
+
+        import sys
+        from unittest.mock import patch
+
+        fake_rtc = FakeRTC()
+        publisher = object.__new__(_LiveKitPublisher)
+        publisher.session_snapshot = {
+            "livekit": {"force_relay": False},
+            "ice_servers": {
+                "expires_at": "2099-01-01T00:00:00Z",
+                "turn_servers": [{"url": "turn:turn.example:3478", "username": "u", "password": "p"}],
+            },
+        }
+        publisher.room = None
+        publisher.receive_tasks = set()
+        with patch.dict(sys.modules, {"livekit": SimpleNamespace(rtc=fake_rtc)}):
+            asyncio.run(publisher._connect("wss://bbb.example/livekit", "test-token"))
+        self.assertEqual(fake_rtc.last_room.options.rtc_config.ice_servers[0].urls, ["turn:turn.example:3478"])
 
     def test_browser_json_ice_candidate_is_converted_for_aiortc(self) -> None:
         peer = SimpleNamespace(addIceCandidate=AsyncMock())

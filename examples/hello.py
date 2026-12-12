@@ -4,7 +4,7 @@ from pathlib import Path
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 
 
 def main() -> None:
@@ -13,7 +13,7 @@ def main() -> None:
         meeting = client.meeting()
         print(f"Connected to: {meeting.name}")
         print("Participants:", ", ".join(user.name for user in meeting.users()))
-        client.chat.send("Hello from SBC")
+        client.chat.send(".")
     finally:
         client.close()
 

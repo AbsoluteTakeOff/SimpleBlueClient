@@ -25,7 +25,7 @@ import sbc
 
 # A session path can be supplied on the command line.  Keep the default local
 # so the example remains easy to customise without changing library code.
-SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("11.sbc")
+SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("teacher.sbc")
 RECORDINGS = Path(__file__).with_name("recordings") / "live-transcript"
 IDLE = "Waiting for someone to speak…"
 

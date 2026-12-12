@@ -72,6 +72,22 @@ file before starting a visual screenshare.  SBC uses those credentials first,
 refreshes them through BBB when possible, and reports a clear credential error
 instead of retrying impossible host-only ICE routes.
 
+BBB 4.x LiveKit audio capture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+When BBB selects ``audioBridge: livekit``, its HTML5 client does not use the
+legacy ``bbb-webrtc-sfu`` listener session. SBC therefore connects to the
+captured primary LiveKit room as a subscriber; it does not publish a
+microphone track for ``client.audio.record()`` or transcription. BBB 4.x has
+no separate LiveKit listen-only mode, so a moderator's microphone lock does
+not prevent receive-only capture.
+
+The LiveKit browser SDK is configured with the authenticated tab's fresh
+STUN/TURN response. SBC now passes the same captured ICE servers (and BBB's
+``forceRelay`` setting when enabled) to the native LiveKit SDK. If those
+short-lived credentials have expired, re-export the ``.sbc`` session after
+joining the meeting's audio. A LiveKit ``wait_pc_connection timed out`` before
+this fix could occur because the Python room was ignoring BBB's TURN routes.
+
 Screenshare negotiation follows BBB's ``ScreenshareBroker``: the signalling
 socket is opened before the offer, browser-format remote ICE candidates are
 converted for aiortc, candidates received before the answer are retained, and

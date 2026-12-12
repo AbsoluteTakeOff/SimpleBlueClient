@@ -6,8 +6,8 @@ from time import sleep
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
-WARNING_CLIP = Path(__file__).with_name("test.mp3")
+SESSION = Path(__file__).with_name("teacher.sbc")
+WARNING_CLIP = Path(__file__).with_name("warning.mp3")
 
 
 def main() -> None:

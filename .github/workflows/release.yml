@@ -21,6 +21,20 @@ jobs:
           python -m pip install --upgrade pip build twine
           python -m build
           python -m twine check dist/*
+      - name: Package Chrome session extractor
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          source = Path("extension")
+          output = Path("release-assets/SmallBlueClient-Session-Extractor-1.0.11.zip")
+          output.parent.mkdir(parents=True, exist_ok=True)
+          with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+              for path in sorted(source.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(source.parent))
+          PY
       - name: Publish to PyPI
         env:
           TWINE_USERNAME: __token__
@@ -29,4 +43,9 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null || gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* release-assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* release-assets/* --notes-file "release-notes/$GITHUB_REF_NAME.md"
+          fi

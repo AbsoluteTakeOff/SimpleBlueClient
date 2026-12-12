@@ -21,6 +21,7 @@ from .graphql import (CHAT_MESSAGES, CHATS, CURRENT_USER, CURRENT_USER_STATE, ME
 from .exceptions import ConnectionError, GraphQLError, SessionError
 from .logging import get_logger
 from ..models import ChatMessage, Meeting, Presentation, PresentationDocument, User
+from ..chat import ChatMarkdown
 from ..media import MediaController
 from ..audio import AudioController
 from ..transcription import TranscriptionController
@@ -54,10 +55,32 @@ def _user_changes(previous: User, current: User) -> dict[str, tuple[Any, Any]]:
 
 class ChatController:
     def __init__(self, client: "SBCClient"): self._client = client
+
+    @staticmethod
+    def markdown() -> ChatMarkdown:
+        """Return a fluent CommonMark message builder for BBB chat."""
+        return ChatMarkdown()
+
     def send(self, text: str, *, chat_id: str | None = None, reply_to: str | None = None) -> dict[str, Any]:
+        """Send message text using BBB's Markdown input field.
+
+        The input is Markdown, not HTML. BBB renders it with its server-side
+        safe CommonMark renderer before broadcasting it to HTML5 clients.
+        Use :meth:`send_markdown` when you want that contract to be explicit.
+        """
         if not isinstance(text, str) or not text.strip(): raise ValueError("chat text must not be empty")
         chat_id = chat_id or self._client.session.snapshot.get("public_chat_id") or public_chat_id(self._client.session.meeting_id)
         return self._client.actions.chatSendMessage(chatId=chat_id, chatMessageInMarkdownFormat=text, replyToMessageId=reply_to)
+
+    def send_markdown(self, markdown: str, *, chat_id: str | None = None,
+                      reply_to: str | None = None) -> dict[str, Any]:
+        """Send raw BBB Markdown without modifying or escaping it.
+
+        This is an explicit alias for :meth:`send`: BBB, rather than SBC,
+        renders the Markdown. The server applies its safe CommonMark renderer
+        and deployment settings (for example, images may be disabled).
+        """
+        return self.send(markdown, chat_id=chat_id, reply_to=reply_to)
 
     def reply(self, message: ChatMessage | str, text: str, *, chat_id: str | None = None) -> dict[str, Any]:
         """Send ``text`` as a BBB threaded reply to a chat message.
@@ -95,10 +118,23 @@ class ChatController:
     def edit(self, chat_id: str, message_id: str, text: str) -> dict[str, Any]:
         return self._client.actions.chatEditMessage(chatId=chat_id, messageId=message_id, chatMessageInMarkdownFormat=text)
 
+    def edit_markdown(self, chat_id: str, message_id: str, markdown: str) -> dict[str, Any]:
+        """Edit a message with raw BBB Markdown (the same rules as send)."""
+        if not isinstance(markdown, str) or not markdown.strip():
+            raise ValueError("chat markdown must not be empty")
+        return self.edit(chat_id, message_id, markdown)
+
     def delete(self, chat_id: str, message_id: str) -> dict[str, Any]:
         return self._client.actions.chatDeleteMessage(chatId=chat_id, messageId=message_id)
 
     def react(self, chat_id: str, message_id: str, emoji: str) -> dict[str, Any]:
+        """React to a chat message with a native Unicode emoji string.
+
+        BBB's GraphQL field accepts a string; whether a glyph renders depends
+        on the receiving browser's emoji font and BBB client implementation.
+        """
+        if not isinstance(emoji, str) or not emoji.strip():
+            raise ValueError("reaction emoji must not be empty")
         return self._client.actions.chatSendMessageReaction(chatId=chat_id, messageId=message_id, reactionEmoji=emoji)
 
     def remove_reaction(self, chat_id: str, message_id: str, emoji: str) -> dict[str, Any]:
@@ -540,8 +576,18 @@ class SBCClient(EventEmitter):
         does not open a Python microphone or publish an audio track.
         """
         try:
-            get_logger().info("Setting newly joined BBB user to listener mode")
             self.media.set_input_mode("listener")
+            backend = self.media._media_backend()
+            if backend.get("audioBridge") == "livekit":
+                # BBB 4.x LiveKit has no separate legacy AudioBroker
+                # listen-only session. SBC connects a receive-only LiveKit
+                # room for recording/transcription and never publishes a
+                # microphone track in this path.
+                get_logger().info(
+                    "BBB uses LiveKit audio; using a receive-only room instead of the legacy listener SFU"
+                )
+                return
+            get_logger().info("Setting newly joined BBB user to listener mode")
             self.actions.userSetListenOnlyInput(listenOnlyInputDevice=True)
             self.media.listener.join()
         except Exception as exc:

@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 SUCCESS_REACTION = "✅"
 
 

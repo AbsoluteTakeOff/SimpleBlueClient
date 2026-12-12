@@ -220,6 +220,23 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(client.graphql.transport.last_variables, {"listenOnlyInputDevice": True})
         join_listener.assert_called_once()
 
+    def test_livekit_listen_only_skips_legacy_listener_sfu_and_input_mutation(self):
+        session = SBCSession(
+            server="https://bbb.example", websocket_url="wss://bbb.example/graphql",
+            snapshot={
+                "media_bridges": {"audio": "livekit"},
+                "livekit": {"token": "primary-token", "url": "wss://bbb.example/livekit"},
+            },
+        )
+        client = SBCClient(session, connect=False, listen_only=True)
+        with patch.object(client.media.listener, "join") as join_listener, \
+             patch.object(client.actions, "userSetListenOnlyInput") as legacy_mode:
+            client._set_listen_only_default()
+        join_listener.assert_not_called()
+        legacy_mode.assert_not_called()
+        self.assertEqual(client.media._desired_input_mode, "listener")
+        self.assertIsNone(client.media._listener)
+
     def test_new_join_selects_full_audio_mode_without_automatic_warmup(self):
         session = SBCSession(
             server="https://bbb.example", websocket_url="wss://bbb.example/graphql",

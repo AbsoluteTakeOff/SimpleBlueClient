@@ -7,7 +7,7 @@ from pathlib import Path
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 
 
 def configure(client: sbc.SBCClient) -> None:

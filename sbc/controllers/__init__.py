@@ -283,9 +283,20 @@ class ReactionsController(_Controller):
     """Current-user reaction, emoji-status, presence, and hand controls."""
 
     def set(self, emoji: str) -> dict[str, Any]:
+        """Set the current user's temporary reaction to a Unicode emoji.
+
+        BBB's action schema accepts a string. The stock reaction picker is
+        populated from server settings, so a custom value may be sent by SBC
+        even when it is not offered as a button in that deployment's UI.
+        """
+        if not isinstance(emoji, str) or not emoji.strip():
+            raise ValueError("reaction emoji must not be empty")
         return self._call("userSetReactionEmoji", reactionEmoji=emoji)
 
     def set_status(self, emoji: str) -> dict[str, Any]:
+        """Set the user's emoji status using a native Unicode emoji string."""
+        if not isinstance(emoji, str) or not emoji.strip():
+            raise ValueError("status emoji must not be empty")
         return self._call("userSetEmojiStatus", emoji=emoji)
 
     def clear_all(self) -> dict[str, Any]:

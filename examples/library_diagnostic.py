@@ -10,11 +10,11 @@ then execute it. ``meetingEnd`` is permanently excluded.
 
 Examples::
 
-    python examples/library_diagnostic.py examples/1.sbc
-    python examples/library_diagnostic.py examples/1.sbc --writes --send-chat
+    python examples/library_diagnostic.py examples/teacher.sbc
+    python examples/library_diagnostic.py examples/teacher.sbc --writes --send-chat
     python examples/library_diagnostic.py --list-actions
     python examples/library_diagnostic.py --generate-action-plan action-plan.json
-    python examples/library_diagnostic.py examples/1.sbc --action-plan action-plan.json --execute-plan
+    python examples/library_diagnostic.py examples/teacher.sbc --action-plan action-plan.json --execute-plan
 """
 from __future__ import annotations
 
@@ -413,7 +413,7 @@ def load_action_plan(path: Path) -> list[dict[str, Any]]:
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run a detailed SBC capability diagnostic against one BBB session.")
-    parser.add_argument("session", nargs="?", type=Path, default=Path(__file__).with_name("1.sbc"), help="path to the .sbc session")
+    parser.add_argument("session", nargs="?", type=Path, default=Path(__file__).with_name("teacher.sbc"), help="path to the .sbc session")
     parser.add_argument("--event-seconds", type=float, default=8, help="seconds to keep live event streams open (default: 8)")
     parser.add_argument("--writes", action="store_true", help="run the reversible self-action probes")
     parser.add_argument("--send-chat", action="store_true", help="with --writes, send one labelled public diagnostic message")

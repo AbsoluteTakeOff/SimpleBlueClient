@@ -4,6 +4,7 @@
 (() => {
   if (window.__SBC_SESSION_EXTRACTOR__) return;
   window.__SBC_SESSION_EXTRACTOR__ = true;
+  const CAPTURE_OBSERVER_VERSION = 4;
 
   const state = {
     detected: false,
@@ -11,7 +12,7 @@
     protocol: "graphql-transport-ws",
     connectionPayload: {},
     currentUser: {},
-    livekit: {},
+    livekit: { peerConnectionState: "new", iceConnectionState: "new" },
     meeting: {},
     // Ephemeral credentials observed from BBB's own STUN/TURN fetch. They
     // are required by content media on deployments which do not permit
@@ -33,6 +34,7 @@
     },
   };
   const bbbWords = /\b(meeting|user|chat|voice|presentation|breakoutRoom|screenshare)\b/gi;
+  const observedPeerUpdates = new Set();
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const notify = () => window.postMessage({ type: "SBC_PAGE_CAPTURE_UPDATED", capture: session() }, "*");
@@ -128,7 +130,7 @@
     if (!/stuns|turn/i.test(pathname) && !pathname.endsWith(expected)) return;
     const stunServers = Array.isArray(payload.stunServers) ? payload.stunServers : [];
     const turnServers = Array.isArray(payload.turnServers) ? payload.turnServers : [];
-    if (!turnServers.length) return;
+    if (!turnServers.length && !stunServers.length) return;
     // Copy only the normalised browser response. The extension never asks for
     // credentials, retries the request, or changes BBB media behaviour.
     state.iceServers = {
@@ -140,8 +142,34 @@
     };
     notify();
   }
-  function observeIceText(url, text) {
-    try { observeIceResponse(url, JSON.parse(text)); } catch (_) {}
+  function observeMeetingStaticData(url, payload) {
+    let pathname;
+    try { pathname = new URL(String(url), location.href).pathname; } catch (_) { return; }
+    if (!pathname.endsWith("/meetingStaticData")) return;
+    const meeting = Array.isArray(payload?.meeting) ? payload.meeting[0] : null;
+    if (!meeting || typeof meeting !== "object") return;
+    // BBB serves audioBridge/cameraBridge/screenShareBridge in the
+    // authenticated meetingStaticData response, not the live GraphQL
+    // meeting subscription. Keep only these provider identifiers rather
+    // than retaining the entire settings response.
+    state.meeting = {
+      ...state.meeting,
+      id: typeof meeting.meetingId === "string" ? meeting.meetingId : state.meeting.id,
+      name: typeof meeting.name === "string" && meeting.name.trim() ? meeting.name.trim() : state.meeting.name,
+      audioBridge: typeof meeting.audioBridge === "string" ? meeting.audioBridge : state.meeting.audioBridge,
+      cameraBridge: typeof meeting.cameraBridge === "string" ? meeting.cameraBridge : state.meeting.cameraBridge,
+      screenShareBridge: typeof meeting.screenShareBridge === "string" ? meeting.screenShareBridge : state.meeting.screenShareBridge,
+    };
+    refreshObservedPeerStates();
+    notify();
+  }
+
+  function observeFetchText(url, text) {
+    try {
+      const payload = JSON.parse(text);
+      observeIceResponse(url, payload);
+      observeMeetingStaticData(url, payload);
+    } catch (_) {}
   }
 
   function hasFreshTurnCredentials() {
@@ -151,9 +179,69 @@
     return !Number.isFinite(expiresAt) || expiresAt > Date.now() + 15_000;
   }
 
+  function liveKitAudioIsActive() {
+    const bridge = String(state.meeting.audioBridge || "").toLowerCase();
+    if (bridge) return bridge === "livekit";
+    // Older captures/deployments may not expose the static bridge metadata.
+    // In that case BBB's LiveKit token + voice.joined state, with no observed
+    // legacy SFU audio start, identifies the active audio path.
+    return Boolean(state.livekit.token && state.currentUser.audioJoined && !state.sfu.startRequested);
+  }
+
+  function refreshObservedPeerStates() {
+    observedPeerUpdates.forEach((update) => update());
+  }
+
   function mediaStatus() {
     const sfu = state.sfu;
     const reasons = [];
+    const livekitAudio = liveKitAudioIsActive();
+
+    if (livekitAudio) {
+      const livekitPeerConnected = state.livekit.peerConnectionState === "connected";
+      if (!state.livekit.token) reasons.push("Waiting for BBB's LiveKit access token.");
+      // Some modified BBB deployments don't publish voice.joined reliably.
+      // The selected audio bridge plus a connected LiveKit peer with an audio
+      // transceiver is stronger evidence that media is actually established.
+      if (state.currentUser.audioJoined === false && !livekitPeerConnected) {
+        reasons.push("Join BBB audio as a listener or microphone first.");
+      }
+      if (!livekitPeerConnected) {
+        reasons.push("Waiting for BBB's LiveKit media connection to reach connected state.");
+      }
+      return {
+        observer_version: CAPTURE_OBSERVER_VERSION,
+        ready: state.detected && Boolean(state.livekit.token)
+          && livekitPeerConnected,
+        audio_provider: "livekit",
+        audio_mode: state.currentUser.listenOnly === true
+          ? "listener"
+          : (state.currentUser.listenOnly === false ? "microphone" : null),
+        audio_joined: typeof state.currentUser.audioJoined === "boolean" ? state.currentUser.audioJoined : null,
+        livekit_peer_connection_state: state.livekit.peerConnectionState,
+        livekit_ice_connection_state: state.livekit.iceConnectionState,
+        turn_credentials: hasFreshTurnCredentials(),
+        reasons,
+      };
+    }
+
+    if (state.meeting.audioBridge
+      && String(state.meeting.audioBridge).toLowerCase() !== "bbb-webrtc-sfu") {
+      reasons.push(`BBB audio provider "${state.meeting.audioBridge}" is not supported by this extractor yet.`);
+      return {
+        observer_version: CAPTURE_OBSERVER_VERSION,
+        ready: false,
+        audio_provider: state.meeting.audioBridge,
+        audio_mode: null,
+        sfu_socket_open: sfu.socketOpen,
+        sfu_audio_success: sfu.audioSuccess,
+        peer_connection_state: sfu.peerConnectionState,
+        ice_connection_state: sfu.iceConnectionState,
+        turn_credentials: hasFreshTurnCredentials(),
+        reasons,
+      };
+    }
+
     if (!sfu.observed || !sfu.startRequested) {
       reasons.push("Connect to BBB audio as a listener or microphone first.");
     }
@@ -169,8 +257,10 @@
       reasons.push("Waiting for the browser's WebRTC audio peer to connect.");
     }
     return {
+      observer_version: CAPTURE_OBSERVER_VERSION,
       ready: state.detected && sfu.socketOpen && sfu.audioSuccess
         && sfu.peerConnectionState === "connected" && hasFreshTurnCredentials(),
+      audio_provider: "bbb-webrtc-sfu",
       audio_mode: sfu.audioMode,
       sfu_socket_open: sfu.socketOpen,
       sfu_audio_success: sfu.audioSuccess,
@@ -197,6 +287,7 @@
       websocket_url: state.websocketUrl,
       meeting_id: state.meeting.id || null,
       meeting_name: state.meeting.name || pageMeetingName() || null,
+      audio_bridge: state.meeting.audioBridge || null,
       user_id: state.currentUser.id || null,
       user_name: state.currentUser.name || null,
       role: state.currentUser.role || null,
@@ -208,11 +299,18 @@
           auth_token: state.currentUser.authToken || null,
           joined: Boolean(state.currentUser.joined),
           currently_in_meeting: Boolean(state.currentUser.currentlyInMeeting),
+          audio_joined: Boolean(state.currentUser.audioJoined),
+          listen_only: Boolean(state.currentUser.listenOnly),
           logged_out: Boolean(state.currentUser.loggedOut),
           ejected: Boolean(state.currentUser.ejected),
           join_error_code: state.currentUser.joinErrorCode || null,
           join_error_message: state.currentUser.joinErrorMessage || null,
         } : {},
+        media_bridges: {
+          audio: state.meeting.audioBridge || null,
+          camera: state.meeting.cameraBridge || null,
+          screenshare: state.meeting.screenShareBridge || null,
+        },
         bbb_webrtc_sfu: bbbWebrtcSfuSnapshot(),
         ...(state.iceServers ? { ice_servers: clone(state.iceServers) } : {}),
         ...(state.meeting.screenShareBridge ? { screenshare_backend: state.meeting.screenShareBridge } : {}),
@@ -230,9 +328,6 @@
   function visit(value, seen = new WeakSet()) {
     if (!value || typeof value !== "object" || seen.has(value)) return;
     seen.add(value);
-    if (typeof value.userId === "string") {
-      state.currentUser = { ...state.currentUser, id: value.userId, name: value.name || state.currentUser.name, role: value.role || state.currentUser.role, authToken: value.authToken || state.currentUser.authToken, joined: value.joined, currentlyInMeeting: value.currentlyInMeeting, loggedOut: value.loggedOut, ejected: value.ejected, joinErrorCode: value.joinErrorCode, joinErrorMessage: value.joinErrorMessage };
-    }
     if (typeof value.meetingId === "string") {
       // `user` rows contain both `meetingId` and `name`; the latter is the
       // participant/bot name, *not* the meeting title. Only accept BBB's
@@ -245,10 +340,71 @@
         screenShareBridge: typeof value.screenShareBridge === "string"
           ? value.screenShareBridge
           : state.meeting.screenShareBridge,
+        audioBridge: typeof value.audioBridge === "string"
+          ? value.audioBridge
+          : state.meeting.audioBridge,
+        cameraBridge: typeof value.cameraBridge === "string"
+          ? value.cameraBridge
+          : state.meeting.cameraBridge,
       };
+      refreshObservedPeerStates();
     }
-    if (typeof value.livekitToken === "string") state.livekit = { token: value.livekitToken, url: value.livekitUrl || `wss://${location.host}/livekit` };
     Object.values(value).forEach((child) => visit(child, seen));
+  }
+
+  function observeCurrentUser(payload) {
+    const raw = payload?.payload?.data?.user_current;
+    const user = Array.isArray(raw) ? raw[0] : raw;
+    if (!user || typeof user !== "object") return;
+    state.currentUser = {
+      ...state.currentUser,
+      ...(typeof user.userId === "string" ? { id: user.userId } : {}),
+      ...(typeof user.name === "string" ? { name: user.name } : {}),
+      ...(typeof user.role === "string" ? { role: user.role } : {}),
+      ...(typeof user.authToken === "string" ? { authToken: user.authToken } : {}),
+      ...(typeof user.joined === "boolean" ? { joined: user.joined } : {}),
+      ...(typeof user.currentlyInMeeting === "boolean" ? { currentlyInMeeting: user.currentlyInMeeting } : {}),
+      ...(typeof user.loggedOut === "boolean" ? { loggedOut: user.loggedOut } : {}),
+      ...(typeof user.ejected === "boolean" ? { ejected: user.ejected } : {}),
+      ...(typeof user.joinErrorCode === "string" ? { joinErrorCode: user.joinErrorCode } : {}),
+      ...(typeof user.joinErrorMessage === "string" ? { joinErrorMessage: user.joinErrorMessage } : {}),
+    };
+    // BBB 4.x replaced user.livekit.livekitToken with a set of room
+    // memberships. Only the authenticated user's primary room token is the
+    // meeting's primary LiveKit media session; don't export secondary rooms.
+    const primaryMembership = Array.isArray(user.livekitRooms)
+      ? user.livekitRooms.find((membership) => membership?.purpose === "primary"
+        && typeof membership.token === "string" && membership.token.length > 0)
+      : null;
+    const legacyToken = user.livekit?.livekitToken || user.livekitToken;
+    const livekitToken = primaryMembership?.token || legacyToken;
+    if (typeof livekitToken === "string" && livekitToken.length > 0) {
+      const configuredUrl = window.meetingClientSettings?.public?.media?.livekit?.url;
+      state.livekit = {
+        ...state.livekit,
+        token: livekitToken,
+        url: configuredUrl || state.livekit.url || `wss://${location.host}/livekit`,
+        // BBB's LiveKit client uses the same browser-authorized TURN
+        // credentials captured below. Preserve the deployment relay policy
+        // so native clients can use an equivalent ICE configuration.
+        force_relay: window.meetingClientSettings?.public?.media?.livekit?.forceRelay === true,
+        force_relay_on_firefox: window.meetingClientSettings?.public?.media?.livekit?.forceRelayOnFirefox === true,
+        ...(primaryMembership ? {
+          room_name: primaryMembership.roomName || null,
+          purpose: primaryMembership.purpose,
+        } : {}),
+      };
+      refreshObservedPeerStates();
+    }
+    if (user.voice && typeof user.voice === "object") {
+      state.currentUser = {
+        ...state.currentUser,
+        audioJoined: typeof user.voice.joined === "boolean" ? user.voice.joined : state.currentUser.audioJoined,
+        listenOnly: typeof user.voice.listenOnly === "boolean" ? user.voice.listenOnly : state.currentUser.listenOnly,
+      };
+      refreshObservedPeerStates();
+    }
+    refreshObservedPeerStates();
   }
 
   function observeGraphqlPayload(payload) {
@@ -291,20 +447,39 @@
   }
 
   function observePeerConnection(peer) {
+    const hasAudioTransceiver = () => {
+      try {
+        return (peer.getTransceivers?.() || []).some((transceiver) =>
+          transceiver.receiver?.track?.kind === "audio"
+          || transceiver.sender?.track?.kind === "audio");
+      } catch (_) {
+        return false;
+      }
+    };
     const update = () => {
-      // BBB creates its audio RTCPeerConnection immediately after sending the
-      // SFU start request. Ignore unrelated peers until that exact sequence
-      // has been observed.
-      if (!state.sfu.startRequested) return;
-      state.sfu.peerConnectionState = peer.connectionState || "new";
-      state.sfu.iceConnectionState = peer.iceConnectionState || "new";
-      if (state.sfu.peerConnectionState === "failed" || state.sfu.peerConnectionState === "closed") {
-        state.sfu.lastError = `Browser WebRTC state: ${state.sfu.peerConnectionState}`;
+      const connectionState = peer.connectionState || "new";
+      const iceConnectionState = peer.iceConnectionState || "new";
+      // The audio bridge determines the transport we can use as proof. Do
+      // not mistake a LiveKit peer for BBB's AudioBroker SFU peer (or vice
+      // versa), and do not accept arbitrary page WebRTC peers.
+      if (state.sfu.startRequested) {
+        state.sfu.peerConnectionState = connectionState;
+        state.sfu.iceConnectionState = iceConnectionState;
+        if (connectionState === "failed" || connectionState === "closed") {
+          state.sfu.lastError = `Browser WebRTC state: ${connectionState}`;
+        }
+      }
+      if (liveKitAudioIsActive() && hasAudioTransceiver()) {
+        state.livekit.peerConnectionState = connectionState;
+        state.livekit.iceConnectionState = iceConnectionState;
       }
       notify();
     };
     peer.addEventListener("connectionstatechange", update);
     peer.addEventListener("iceconnectionstatechange", update);
+    peer.addEventListener("track", update);
+    peer.addEventListener("negotiationneeded", update);
+    observedPeerUpdates.add(update);
   }
 
   const NativeWebSocket = window.WebSocket;
@@ -340,6 +515,7 @@
       try {
         const text = typeof event.data === "string" ? event.data : await event.data.text();
         const payload = JSON.parse(text);
+        observeCurrentUser(payload);
         visit(payload);
         if (sfuSocket) observeSfuIncoming(payload);
         notify();
@@ -371,8 +547,15 @@
   if (nativeFetch) {
     window.fetch = async function observedFetch(...args) {
       const response = await nativeFetch(...args);
-      const url = typeof args[0] === "string" ? args[0] : args[0]?.url;
-      if (url) response.clone().text().then((text) => observeIceText(url, text)).catch(() => {});
+      const input = args[0];
+      // BBB passes a URL instance to fetch() when requesting
+      // /meetingStaticData. Reading only string/Request.url inputs silently
+      // missed that response and left the selected audioBridge unknown.
+      const url = typeof input === "string"
+        ? input
+        : (typeof input?.url === "string" ? input.url
+          : (typeof input?.href === "string" ? input.href : null));
+      if (url) response.clone().text().then((text) => observeFetchText(url, text)).catch(() => {});
       return response;
     };
   }
@@ -381,7 +564,7 @@
     const nativeOpen = NativeXHR.prototype.open;
     NativeXHR.prototype.open = function observedOpen(method, url, ...rest) {
       this.__sbcCaptureUrl = url;
-      this.addEventListener("load", () => observeIceText(this.__sbcCaptureUrl, this.responseText));
+      this.addEventListener("load", () => observeFetchText(this.__sbcCaptureUrl, this.responseText));
       return nativeOpen.call(this, method, url, ...rest);
     };
   }

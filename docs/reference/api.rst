@@ -10,6 +10,10 @@ Python API
 .. automodule:: sbc.models
    :members:
 
+.. autoclass:: sbc.ChatMarkdown
+   :members:
+   :no-index:
+
 .. automodule:: sbc.asyncio
    :members:
 

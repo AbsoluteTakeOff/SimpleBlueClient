@@ -1299,11 +1299,90 @@ class _SFUVideoPublisher(_SFUAudioPublisher):
         await super()._dispose(); self.camera_id = None
 
 
+def _livekit_room_options(rtc: Any, session_snapshot: dict[str, Any], *, auto_subscribe: bool = True) -> Any:
+    """Build native LiveKit RTC options from BBB's browser-captured settings.
+
+    BBB's HTML5 ``BaseLiveKitRoom`` fetches short-lived STUN/TURN credentials
+    from ``/bigbluebutton/api/stuns`` and passes them in ``rtcConfig``. Using
+    only LiveKit's server defaults can fail in deployments where those
+    browser-authorized TURN routes are required, even though the same session
+    works in the browser.
+    """
+    livekit = session_snapshot.get("livekit") or {}
+    ice_config = session_snapshot.get("ice_servers") or {}
+    ice_servers: list[Any] = []
+
+    expires_at = ice_config.get("expires_at") or ice_config.get("expiresAt")
+    expired = False
+    if isinstance(expires_at, str) and expires_at.strip():
+        try:
+            parsed_expiry = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+            if parsed_expiry.tzinfo is None:
+                parsed_expiry = parsed_expiry.replace(tzinfo=timezone.utc)
+            expired = parsed_expiry <= datetime.now(timezone.utc)
+        except ValueError:
+            # Older extractors did not always normalize expiry timestamps;
+            # preserve their credentials and let LiveKit report the result.
+            pass
+    if expired:
+        get_logger().warning("Captured BBB ICE credentials have expired; LiveKit defaults will be used")
+
+    def urls_from(entry: Any) -> list[str]:
+        if isinstance(entry, str):
+            values = [entry]
+        elif isinstance(entry, dict):
+            values = entry.get("urls") or entry.get("url") or []
+        else:
+            values = []
+        if isinstance(values, str):
+            values = [values]
+        return [value.strip() for value in values if isinstance(value, str) and value.strip()]
+
+    turn_count = 0
+    if not expired:
+        for entry in ice_config.get("stun_servers") or ice_config.get("stunServers") or []:
+            for url in urls_from(entry):
+                ice_servers.append(rtc.IceServer(urls=[url]))
+        for entry in ice_config.get("turn_servers") or ice_config.get("turnServers") or []:
+            if not isinstance(entry, dict):
+                continue
+            username = entry.get("username")
+            password = entry.get("password")
+            for url in urls_from(entry):
+                if url.lower().startswith(("turn:", "turns:")) and username and password:
+                    ice_servers.append(rtc.IceServer(
+                        urls=[url], username=str(username), password=str(password),
+                    ))
+                    turn_count += 1
+
+    force_relay = livekit.get("force_relay") is True or session_snapshot.get("livekit_force_relay") is True
+    if force_relay and turn_count == 0:
+        raise MediaConnectionError(
+            "BBB LiveKit is configured to require TURN relay, but this session has no fresh TURN credentials; "
+            "re-export the .sbc session after joining BBB audio"
+        )
+
+    rtc_config = None
+    if ice_servers or force_relay:
+        rtc_config = rtc.RtcConfiguration(
+            ice_transport_type=(
+                rtc.IceTransportType.TRANSPORT_RELAY if force_relay
+                else rtc.IceTransportType.TRANSPORT_ALL
+            ),
+            ice_servers=ice_servers,
+        )
+    return rtc.RoomOptions(auto_subscribe=auto_subscribe, rtc_config=rtc_config)
+
+
 class _LiveKitPublisher:
-    def __init__(self) -> None:
+    def __init__(self, session_snapshot: dict[str, Any] | None = None) -> None:
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run, daemon=True, name="sbc-livekit")
         self.thread.start()
+        # Keep the exported ICE credentials and LiveKit policy available to
+        # the native RTC client. BBB's HTML5 LiveKit room passes these servers
+        # explicitly rather than relying on LiveKit defaults.
+        self.session_snapshot = session_snapshot if session_snapshot is not None else {}
         self.room = None
         self.sources: dict[str, Any] = {}
         self.tracks: dict[str, Any] = {}
@@ -1323,15 +1402,41 @@ class _LiveKitPublisher:
         from livekit import rtc
         if self.room is not None:
             return
-        self.room = rtc.Room()
-        @self.room.on("track_subscribed")
+        room = rtc.Room()
+        self.room = room
+        @room.on("track_subscribed")
         def on_track_subscribed(track: Any, _publication: Any, participant: Any) -> None:
             if int(getattr(track, "kind", 0)) != int(rtc.TrackKind.Value("KIND_AUDIO")):
                 return
             task = asyncio.create_task(self._consume_remote_audio(track, participant))
             self.receive_tasks.add(task)
             task.add_done_callback(self.receive_tasks.discard)
-        await self.room.connect(url, token, rtc.RoomOptions(auto_subscribe=True))
+        options = _livekit_room_options(rtc, self.session_snapshot)
+        config = options.rtc_config
+        configured_ice = list(config.ice_servers) if config is not None else []
+        turn_count = sum(
+            1 for server in configured_ice
+            for server_url in server.urls
+            if str(server_url).lower().startswith(("turn:", "turns:"))
+        )
+        relay_only = bool(
+            config is not None
+            and config.ice_transport_type == rtc.IceTransportType.TRANSPORT_RELAY
+        )
+        get_logger().info(
+            "Connecting BBB LiveKit room (ICE servers=%s, TURN URLs=%s, relay-only=%s)",
+            len(configured_ice), turn_count, relay_only,
+        )
+        try:
+            await room.connect(url, token, options)
+        except Exception:
+            # A failed initial connect must not leave a half-created Room in
+            # the singleton; otherwise later retries return early as if it
+            # were connected.
+            self.room = None
+            with contextlib.suppress(Exception):
+                await room.disconnect()
+            raise
 
     async def receive(self, url: str, token: str) -> None:
         """Connect only for remote participant audio capture."""
@@ -1660,7 +1765,7 @@ class MediaController:
                 self.client.users.unmute(self.client.session.user_id or "")
     def _publisher(self) -> _LiveKitPublisher:
         if self._instance is None:
-            self._instance = _LiveKitPublisher()
+            self._instance = _LiveKitPublisher(self.client.session.snapshot)
             self._instance.on_audio_frame = self._capture_livekit_audio
         return self._instance
 
@@ -1699,16 +1804,45 @@ class MediaController:
             )
         configured = livekit.get("url") or self.client.session.snapshot.get("livekit_url")
         if configured:
-            self.client.session.snapshot["livekit"] = {"token": cached, "url": configured}
+            self.client.session.snapshot["livekit"] = {**livekit, "token": cached, "url": configured}
             debug_trace("media.livekit_credentials_ready", url=configured, cached=bool(livekit.get("token")))
             return configured, cached
         parsed = urlparse(self.client.session.server)
         url = f"wss://{parsed.netloc}/livekit"
-        self.client.session.snapshot["livekit"] = {"token": cached, "url": url}
+        self.client.session.snapshot["livekit"] = {**livekit, "token": cached, "url": url}
         debug_trace("media.livekit_credentials_ready", url=url, cached=bool(livekit.get("token")))
         return url, cached
     def _media_backend(self) -> dict[str, Any]:
         if self._backend is None:
+            snapshot = self.client.session.snapshot
+            livekit = snapshot.get("livekit") or {}
+            current_user = snapshot.get("current_user") or {}
+            bridges = snapshot.get("media_bridges") or {}
+            audio_bridge = bridges.get("audio") or snapshot.get("audio_bridge")
+            camera_bridge = bridges.get("camera") or snapshot.get("camera_bridge")
+            # Extension captures are authoritative and, for BBB 4.x, contain
+            # the primary livekitRooms token. Re-querying legacy
+            # user_current.livekit.livekitToken can select a stale/secondary
+            # credential (or a field absent from newer schemas).
+            saved_token = (
+                livekit.get("token")
+                or snapshot.get("livekit_token")
+                or current_user.get("livekit_token")
+            )
+            if audio_bridge and saved_token:
+                self._backend = {
+                    "livekit_token": saved_token,
+                    "audioBridge": audio_bridge,
+                    "cameraBridge": camera_bridge,
+                    "screenShareBridge": bridges.get("screenshare") or snapshot.get("screenshare_backend"),
+                }
+                debug_trace(
+                    "media.backend_from_session",
+                    audio_backend=audio_bridge,
+                    camera_backend=camera_bridge,
+                    livekit=True,
+                )
+                return self._backend
             data = self.client.graphql.execute(LIVEKIT_CREDENTIALS)
             current = (data.get("user_current") or [{}])[0]
             self._backend = {"livekit_token": (current.get("livekit") or {}).get("livekitToken"), **(current.get("meeting") or {})}

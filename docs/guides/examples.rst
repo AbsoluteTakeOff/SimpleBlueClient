@@ -30,6 +30,18 @@ Basic chat
    with sbc.client("teacher.sbc") as client:
        client.chat.send("Hello from SBC")
 
+Formatted chat and custom emoji
+-------------------------------
+
+``custom_chat_content.py`` demonstrates BBB-supported Markdown, Unicode/RTL
+text, and custom Unicode emoji values for user and message reactions. As with
+all mutations, it needs an authorized session and a deployment that permits
+the corresponding feature.
+
+.. code-block:: bash
+
+   python examples/custom_chat_content.py teacher.sbc
+
 Welcome bot
 -----------
 

@@ -5,7 +5,7 @@ import sys
 import sbc
 
 
-SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("test.sbc")
+SESSION = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("teacher.sbc")
 
 client = sbc.client(SESSION)
 bot = sbc.Bot(client, prefix="!", state_path="command-bot-state.json")

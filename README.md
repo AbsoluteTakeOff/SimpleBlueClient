@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/smallblueclient/"><img src="https://img.shields.io/pypi/v/smallblueclient.svg?logo=pypi&logoColor=white&label=PyPI&cacheSeconds=300" alt="PyPI version 0.1.0"></a>
+  <a href="https://pypi.org/project/smallblueclient/"><img src="https://img.shields.io/pypi/v/smallblueclient.svg?logo=pypi&logoColor=white&label=PyPI&cacheSeconds=300" alt="PyPI version"></a>
   <a href="https://sbc.protobuf.lol"><img src="https://img.shields.io/badge/docs-sbc.protobuf.lol-2563eb?logo=readthedocs&logoColor=white" alt="Documentation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a" alt="MIT License"></a>
   <a href="https://github.com/BolinoIR/SmallBlueClient"><img src="https://img.shields.io/github/stars/BolinoIR/SmallBlueClient?style=flat&logo=github" alt="GitHub stars"></a>
@@ -56,6 +56,11 @@ with sbc.client("teacher.sbc") as client:
 
 Read the complete guides and generated API reference at
 **[sbc.protobuf.lol](https://sbc.protobuf.lol)**.
+
+For Markdown chat, RTL text, and custom Unicode emoji, see the
+[chat formatting guide](docs/guides/chat-formatting.rst). The proposed
+[desktop BBB window architecture](docs/guides/desktop-window.rst) is documented
+separately; the package does not yet embed the BBB HTML5 client.
 
 ### Incoming audio and transcripts
 
@@ -297,7 +302,7 @@ automatic reconnect behavior:
 ```python
 import sbc
 
-async with sbc.async_client("test.sbc") as bot:
+async with sbc.async_client("teacher.sbc") as bot:
     await bot.chat.send("Hello")
 
     async for user in bot.events.user_joined():
@@ -340,14 +345,16 @@ sbc.enable_logging("DEBUG", structured=True)
 
 ## Examples
 
-All examples use the local `examples/test.sbc` session and can be launched from
-the repository root:
+The examples expect a media-ready `.sbc` session named `teacher.sbc` beside the
+example files. Export one with the SBC Session Extractor and copy it into
+`examples/` (session files are intentionally not included in the repository).
+Then launch examples from the repository root:
 
 - `python examples/hello.py` — minimal meeting, user, and chat workflow.
 - `python examples/automation.py` — one-shot moderation controllers.
 - `python examples/moderation_bot.py` — enum-backed event bot.
 - `python examples/voice_guard_bot.py` — warmed custom-audio voice guard.
-- `python examples/custom_media.py` — loop `examples/test.mp3` as the Python microphone.
+- `python examples/custom_media.py` — publish a local MP3 as the Python microphone.
 - `python examples/event_patterns.py` — async, priority, filters, once, and off.
 - `python examples/schema_events.py` — source-schema table events.
 - `python examples/typed_controls.py --apply` — typed controllers and enums.
@@ -367,18 +374,18 @@ client.media.camera.play("loop.mp4", loop=True)
 client.media.camera.mute()
 ```
 
-Runnable audio example: `python examples/custom_media.py`; it uses the bundled
-`examples/test.mp3`.
+Runnable audio example: `python examples/custom_media.py`; place a local
+`music.mp3` beside the example first.
 
 SBC follows BBB 3.0.32's LiveKit implementation: it reads the authenticated
 `user_current.livekit.livekitToken`, connects to `wss://<bbb-host>/livekit`, and
 publishes Python-decoded audio/video frames as microphone/camera tracks. No
 extension media hook or local bridge is used. Run `python examples/custom_media.py`
-to publish `examples/test.mp3`.
+to publish `examples/music.mp3`.
 
 The extension also observes BBB's `user_current` GraphQL response and writes the
 LiveKit `token` and `url` into `snapshot.livekit` in exported `.sbc` files. For an
-older session such as `examples/test.sbc`, `client.media.credentials()` fetches
+older session without a captured LiveKit token, `client.media.credentials()` fetches
 that same source-backed field once and keeps it in the running client. SBC never
 rewrites the loaded `.sbc` file automatically; call `client.save_session()` only
 when you explicitly want to persist updated session data.

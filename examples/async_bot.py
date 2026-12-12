@@ -5,7 +5,7 @@ from pathlib import Path
 import sbc
 
 
-SESSION = Path(__file__).with_name("test.sbc")
+SESSION = Path(__file__).with_name("teacher.sbc")
 
 
 async def main() -> None:

@@ -53,6 +53,8 @@ Build a small bot with the synchronous API:
    guides/sessions
    guides/controllers
    guides/events
+   guides/chat-formatting
+   guides/desktop-window
    guides/media
    guides/audio
    guides/reliability
